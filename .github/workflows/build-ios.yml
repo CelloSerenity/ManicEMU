@@ -1,4 +1,4 @@
-name: Build iOS app
+name: Build IPA variants
 
 on:
   push:
@@ -13,8 +13,25 @@ permissions:
 
 jobs:
   build:
+    name: Build ${{ matrix.scheme }}
     runs-on: xcode-27
     timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - scheme: ManicEmuSideload
+            platform: iOS
+            sdk: iphoneos
+            ipa: ManicEMU.SideloadJIT-unsigned.ipa
+          - scheme: ManicEmuSideloadWithWatch
+            platform: iOS
+            sdk: iphoneos
+            ipa: ManicEMU.SideloadJIT.WithWatchOS-unsigned.ipa
+          - scheme: ManicEmuTVSideload
+            platform: tvOS
+            sdk: appletvos
+            ipa: ManicEMUTV.SideloadJIT-unsigned.ipa
     steps:
       - name: Check out source and dependencies
         uses: actions/checkout@v6
@@ -36,32 +53,57 @@ jobs:
             python3 Scripts/TestLibretroPath.py
           fi
 
-      - name: Build unsigned iOS app
+      - name: Identify build and Xcode version
+        id: build-info
+        run: |
+          xcodebuild -version
+          echo "xcode=$(xcodebuild -version | shasum -a 256 | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+          echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Swift packages
+        uses: actions/cache@v5
+        with:
+          path: ${{ runner.temp }}/ManicEmuDerivedData/SourcePackages
+          key: spm-${{ runner.arch }}-${{ steps.build-info.outputs.xcode }}-${{ hashFiles('ManicEmu/ManicEmu.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
+
+      - name: Cache Xcode compilations
+        uses: actions/cache@v5
+        with:
+          path: ${{ runner.temp }}/ManicEmuDerivedData/CompilationCache.noindex
+          key: xcode-${{ runner.arch }}-${{ steps.build-info.outputs.xcode }}-${{ matrix.scheme }}-${{ steps.build-info.outputs.commit }}
+          restore-keys: |
+            xcode-${{ runner.arch }}-${{ steps.build-info.outputs.xcode }}-${{ matrix.scheme }}-
+
+      - name: Build unsigned app
         run: |
           xcodebuild \
             -project ManicEmu/ManicEmu.xcodeproj \
-            -scheme ManicEmuSideload \
+            -scheme '${{ matrix.scheme }}' \
             -configuration SideloadRelease \
-            -destination 'generic/platform=iOS' \
+            -destination 'generic/platform=${{ matrix.platform }}' \
             -derivedDataPath "$RUNNER_TEMP/ManicEmuDerivedData" \
             -skipPackagePluginValidation \
             CODE_SIGNING_ALLOWED=NO \
+            COMPILER_INDEX_STORE_ENABLE=NO \
+            COMPILATION_CACHE_ENABLE_CACHING=YES \
+            COMPILATION_CACHE_CAS_PATH="$RUNNER_TEMP/ManicEmuDerivedData/CompilationCache.noindex" \
+            COMPILATION_CACHE_LIMIT_SIZE=2G \
             build
 
       - name: Package unsigned IPA
         run: |
           mkdir -p "$RUNNER_TEMP/ManicEmuPackage/Payload"
           ditto \
-            "$RUNNER_TEMP/ManicEmuDerivedData/Build/Products/SideloadRelease-iphoneos/ManicEmuSideload.app" \
-            "$RUNNER_TEMP/ManicEmuPackage/Payload/ManicEmuSideload.app"
+            "$RUNNER_TEMP/ManicEmuDerivedData/Build/Products/SideloadRelease-${{ matrix.sdk }}/${{ matrix.scheme }}.app" \
+            "$RUNNER_TEMP/ManicEmuPackage/Payload/${{ matrix.scheme }}.app"
           ditto -c -k --keepParent \
             "$RUNNER_TEMP/ManicEmuPackage/Payload" \
-            "$RUNNER_TEMP/ManicEmuSideload-unsigned.ipa"
+            "$RUNNER_TEMP/${{ matrix.ipa }}"
 
       - name: Upload unsigned IPA
         uses: actions/upload-artifact@v7
         with:
-          path: ${{ runner.temp }}/ManicEmuSideload-unsigned.ipa
+          path: ${{ runner.temp }}/${{ matrix.ipa }}
           archive: false
           if-no-files-found: error
           retention-days: 7
