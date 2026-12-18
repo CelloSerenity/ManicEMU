@@ -1023,6 +1023,8 @@
 "DolphinGameIDMissing" = "无法获取当前游戏的GameID，因此无法编辑作弊码。";
 "BIOSCommondDesc" = "某些特定游戏在没有 BIOS 的情况下可能无法正常运行";
 "WiiKeysBinDesc" = "运行 Wii 游戏需要 BootMii 格式的 keys.bin。";
+"WiiNandDesc" = "用于 Wii 系统菜单的 BootMii 格式 NAND 备份。";
+"WiiNandImportHeadsUp" = "导入 NAND 备份将替换现有 Wii 频道和游戏存档。";
 "WiimoteSideways" = "Wiimote 横握";
 "DolphinCoreWraning" = "受限于现阶段 dolphin 核心的 JITless 性能限制，游戏模拟中设备会发烫并卡顿掉帧，但是背后还有众多英雄们在努力优化中，一切都会慢慢变好的，对吧!";
 "DolphinSaveTips" = "请使用 文件 App， 打开目录： Manic EMU - dolphin-emu - User 自行进行管理存档文件";

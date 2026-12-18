@@ -1010,6 +1010,8 @@ Als je je setup naar een hoger niveau wilt tillen, is PlayCase de perfecte match
 "DolphinGameIDMissing" = "Kan de GameID van de huidige game niet ophalen, dus cheatcodes kunnen niet worden bewerkt.";
 "BIOSCommondDesc" = "Sommige specifieke games werken mogelijk niet goed zonder BIOS.";
 "WiiKeysBinDesc" = "Om Wii-games te spelen is keys.bin in BootMii-formaat vereist.";
+"WiiNandDesc" = "NAND-back-up in BootMii-formaat voor het Wii-systeemmenu.";
+"WiiNandImportHeadsUp" = "Het importeren van een NAND-back-up vervangt bestaande Wii-kanalen en opgeslagen gegevens.";
 "WiimoteSideways" = "Wiimote dwars";
 "DolphinCoreWraning" = "Door de huidige JITless-prestatielimieten van de dolphin-kern kan het apparaat tijdens emulatie warm worden en stotteren. Achter de schermen werken echter veel helden hard aan optimalisaties. Alles wordt geleidelijk beter, toch?";
 "DolphinSaveTips" = "Open met de Bestanden-app: Manic EMU - dolphin-emu - User om je savebestanden zelf te beheren.";

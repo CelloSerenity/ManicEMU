@@ -1010,6 +1010,8 @@ Ak chcete vylepšiť svoje nastavenie, PlayCase je perfektným doplnkom tohto sk
 "DolphinGameIDMissing" = "Nedá sa získať GameID aktuálnej hry, preto cheat kódy nie je možné upravovať.";
 "BIOSCommondDesc" = "Niektoré hry nemusia bez BIOS fungovať správne.";
 "WiiKeysBinDesc" = "Na hranie hier Wii je potrebný keys.bin vo formáte BootMii.";
+"WiiNandDesc" = "Záloha NAND vo formáte BootMii na používanie systémovej ponuky Wii.";
+"WiiNandImportHeadsUp" = "Import zálohy NAND nahradí existujúce kanály Wii a uložené údaje.";
 "WiimoteSideways" = "Wiimote na šírku";
 "DolphinCoreWraning" = "Kvôli súčasným výkonnostným limitom jadra dolphin bez JIT sa zariadenie môže zahrievať a emulácia sekať s prepadmi snímok. V zákulisí však veľa hrdinov usilovne optimalizuje. Všetko sa postupne zlepší, však?";
 "DolphinSaveTips" = "Otvorte aplikáciu Súbory: Manic EMU - dolphin-emu - User a spravujte súbory uložení sami.";

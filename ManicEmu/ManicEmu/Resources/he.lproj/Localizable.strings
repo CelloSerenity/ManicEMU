@@ -1012,6 +1012,8 @@ PlayCase מתמקדת במעטפות iPhone איכותיות, המיוצרות �
 "DolphinGameIDMissing" = "לא ניתן לקבל את ה-GameID של המשחק הנוכחי, לכן לא ניתן לערוך קודי cheat.";
 "BIOSCommondDesc" = "משחקים מסוימים עלולים שלא לרוץ כראוי ללא BIOS.";
 "WiiKeysBinDesc" = "נדרש keys.bin בפורמט BootMii כדי לשחק במשחקי Wii.";
+"WiiNandDesc" = "גיבוי NAND בפורמט BootMii לשימוש בתפריט המערכת של Wii.";
+"WiiNandImportHeadsUp" = "ייבוא גיבוי NAND יחליף את ערוצי Wii ואת נתוני השמירה הקיימים.";
 "WiimoteSideways" = "Wiimote לרוחב";
 "DolphinCoreWraning" = "בשל מגבלות הביצועים הנוכחיות של ליבת dolphin ללא JIT (JITless), המכשיר עלול להתחמם ולהיתקע עם נפילות פריימים במהלך האמולציה, אבל יש לא מעט גיבורים שעובדים קשה מאחורי הקלעים לייעול. הכל ישתפר בהדרגה, נכון?";
 "DolphinSaveTips" = "אנא השתמשו ביישום הקבצים כדי לפתוח: Manic EMU - dolphin-emu - User ולנהל את קבצי השמירה בעצמכם.";

@@ -983,6 +983,8 @@ Jika anda ingin meningkatkan persediaan anda, PlayCase adalah padanan sempurna u
 "DolphinGameIDMissing" = "Tidak dapat mendapatkan GameID permainan semasa, jadi cheat code tidak dapat disunting.";
 "BIOSCommondDesc" = "Sesetengah permainan mungkin tidak berjalan dengan baik tanpa BIOS.";
 "WiiKeysBinDesc" = "keys.bin format BootMii diperlukan untuk bermain permainan Wii.";
+"WiiNandDesc" = "Sandaran NAND dalam format BootMii untuk menggunakan Menu Sistem Wii.";
+"WiiNandImportHeadsUp" = "Mengimport sandaran NAND akan menggantikan saluran Wii dan data simpanan sedia ada.";
 "WiimoteSideways" = "Wiimote Melintang";
 "DolphinCoreWraning" = "Disebabkan had prestasi JITless teras dolphin semasa, peranti mungkin panas dan tersekat-sekat dengan kejatuhan bingkai semasa emulasi, tetapi ramai wira sedang bekerja keras di sebalik tabir untuk mengoptimumkannya. Semuanya akan beransur lebih baik, kan?";
 "DolphinSaveTips" = "Sila gunakan aplikasi Fail untuk membuka: Manic EMU - dolphin-emu - User bagi mengurus fail simpanan anda sendiri.";

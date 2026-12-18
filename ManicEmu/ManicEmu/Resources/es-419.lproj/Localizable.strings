@@ -1009,6 +1009,8 @@ Si quieres mejorar tu experiencia, PlayCase combina perfecto con esta funda.";
 "DolphinGameIDMissing" = "No se puede obtener el GameID del juego actual, así que no se pueden editar los trucos.";
 "BIOSCommondDesc" = "Algunos juegos específicos pueden no funcionar bien sin un BIOS.";
 "WiiKeysBinDesc" = "Para jugar juegos de Wii se necesita un keys.bin en formato BootMii.";
+"WiiNandDesc" = "Copia de seguridad NAND en formato BootMii para usar el menú del sistema de Wii.";
+"WiiNandImportHeadsUp" = "Al importar una copia de seguridad NAND se reemplazarán los canales de Wii y los datos guardados existentes.";
 "WiimoteSideways" = "Wiimote horizontal";
 "DolphinCoreWraning" = "Por los límites de rendimiento actuales sin JIT del núcleo dolphin, el dispositivo puede calentarse y perder fotogramas durante la emulación, pero hay un montón de héroes trabajando detrás de escena para optimizarlo. Todo irá mejorando de a poco, ¿verdad?";
 "DolphinSaveTips" = "Usa la app Archivos para abrir: Manic EMU - dolphin-emu - User y gestiona tus archivos de guardado por tu cuenta.";

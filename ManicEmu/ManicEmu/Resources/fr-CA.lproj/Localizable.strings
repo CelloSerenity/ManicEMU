@@ -1010,6 +1010,8 @@ Si vous voulez améliorer votre installation, PlayCase est le complément parfai
 "DolphinGameIDMissing" = "Impossible d'obtenir le GameID du jeu actuel, les codes de triche ne peuvent donc pas être modifiés.";
 "BIOSCommondDesc" = "Certains jeux particuliers peuvent ne pas fonctionner correctement sans BIOS.";
 "WiiKeysBinDesc" = "Un keys.bin au format BootMii est requis pour jouer aux jeux Wii.";
+"WiiNandDesc" = "Copie de sauvegarde NAND au format BootMii pour utiliser le menu système de la Wii.";
+"WiiNandImportHeadsUp" = "L’importation d’une copie de sauvegarde NAND remplacera les chaînes Wii et les données de sauvegarde existantes.";
 "WiimoteSideways" = "Wiimote à l'horizontale";
 "DolphinCoreWraning" = "En raison des limites actuelles de performance sans JIT du cœur dolphin, l'appareil peut chauffer et saccader avec des pertes d'images pendant l'émulation, mais de nombreux héros travaillent en coulisse pour tout optimiser. Tout s'améliorera peu à peu, n'est-ce pas ?";
 "DolphinSaveTips" = "Utilisez l'application Fichiers pour ouvrir : Manic EMU - dolphin-emu - User afin de gérer vos fichiers de sauvegarde vous-même.";

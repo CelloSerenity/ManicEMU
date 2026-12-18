@@ -635,7 +635,7 @@ class BIOSSelectionView: BaseView {
 
             if nand != nil, FileManager.default.fileExists(atPath: Wii.nandDirectory.path) {
                 UIView.makeAlert(title: R.string.localizable.headsUp(),
-                                 detail: "Importing a Wii NAND backup replaces the current Wii NAND, including installed channels and Wii saves.",
+                                 detail: R.string.localizable.wiiNandImportHeadsUp(),
                                  confirmTitle: R.string.localizable.contineFilesImport(),
                                  confirmAction: performImport)
             } else {

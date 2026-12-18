@@ -1005,6 +1005,8 @@ PlayCaseは、アクセサリーやスキンとの互換性を考慮して作ら
 "DolphinGameIDMissing" = "現在のゲームの GameID を取得できないため、チートコードを編集できません。";
 "BIOSCommondDesc" = "一部のゲームは BIOS がないと正常に動作しない場合があります。";
 "WiiKeysBinDesc" = "Wii ゲームをプレイするには BootMii 形式の keys.bin が必要です。";
+"WiiNandDesc" = "Wii のシステムメニューを使用するための BootMii 形式の NAND バックアップ。";
+"WiiNandImportHeadsUp" = "NAND バックアップをインポートすると、既存の Wii チャンネルとセーブデータが置き換えられます。";
 "WiimoteSideways" = "Wiimote 横持ち";
 "DolphinCoreWraning" = "現在の dolphin コアは JITless の性能制限があるため、ゲームエミュレーション中に端末が発熱したり、カクつきやフレーム落ちが発生することがあります。とはいえ、舞台裏では多くのヒーローが最適化に取り組んでいます。すべては少しずつ良くなっていく、よね？";
 "DolphinSaveTips" = "ファイルアプリで Manic EMU - dolphin-emu - User を開き、セーブファイルをご自身で管理してください。";

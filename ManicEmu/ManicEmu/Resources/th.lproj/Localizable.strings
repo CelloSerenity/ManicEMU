@@ -999,6 +999,8 @@ PlayCase มุ่งเน้นที่เคส iPhone คุณภาพส
 "DolphinGameIDMissing" = "ไม่สามารถรับ GameID ของเกมปัจจุบัน จึงแก้ไข Cheat Code ไม่ได้";
 "BIOSCommondDesc" = "เกมบางรายอาจทำงานไม่ถูกต้องหากไม่มี BIOS";
 "WiiKeysBinDesc" = "ต้องใช้ keys.bin รูปแบบ BootMii เพื่อเล่นเกม Wii";
+"WiiNandDesc" = "ข้อมูลสำรอง NAND ในรูปแบบ BootMii สำหรับใช้เมนูระบบ Wii";
+"WiiNandImportHeadsUp" = "การนำเข้าข้อมูลสำรอง NAND จะแทนที่ช่อง Wii และข้อมูลบันทึกที่มีอยู่";
 "WiimoteSideways" = "Wiimote แนวนอน";
 "DolphinCoreWraning" = "เนื่องจากขีดจำกัดประสิทธิภาพ JITless ของคอร์ dolphin ในตอนนี้ เครื่องอาจร้อนและกระตุกพร้อมเฟรมดรอประหว่างจำลอง แต่มีฮีโร่หลายคนกำลังเร่งเพิ่มประสิทธิภาพอยู่เบื้องหลัง ทุกอย่างจะค่อย ๆ ดีขึ้นใช่ไหม?";
 "DolphinSaveTips" = "โปรดใช้แอปไฟล์เปิด: Manic EMU - dolphin-emu - User เพื่อจัดการไฟล์เซฟด้วยตนเอง";

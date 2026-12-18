@@ -1007,6 +1007,8 @@ Hvis du vil forbedre dit setup, er PlayCase et perfekt match til dette skin.";
 "DolphinGameIDMissing" = "Kunne ikke hente spillets GameID, så cheat codes kan ikke redigeres.";
 "BIOSCommondDesc" = "Visse spil kører muligvis ikke korrekt uden BIOS.";
 "WiiKeysBinDesc" = "keys.bin i BootMii-format er påkrævet for at spille Wii-spil.";
+"WiiNandDesc" = "NAND-sikkerhedskopi i BootMii-format til brug af Wii-systemmenuen.";
+"WiiNandImportHeadsUp" = "Import af en NAND-sikkerhedskopi erstatter de eksisterende Wii-kanaler og gemte data.";
 "WiimoteSideways" = "Wiimote på langs";
 "DolphinCoreWraning" = "På grund af dolphin-kernens nuværende JITless-ydelsesgrænser kan enheden blive varm og hakke med framedrop under emulering. Bag kulisserne arbejder mange helte dog hårdt på at optimere. Alting bliver gradvist bedre, ikke?";
 "DolphinSaveTips" = "Åbn med appen Filer: Manic EMU - dolphin-emu - User for selv at administrere dine gemte filer.";

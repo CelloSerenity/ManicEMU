@@ -1009,6 +1009,8 @@ Kurulumunuzu bir üst seviyeye taşımak istiyorsanız, PlayCase bu kaplama içi
 "DolphinGameIDMissing" = "Geçerli oyunun GameID’si alınamadığı için cheat kodları düzenlenemiyor.";
 "BIOSCommondDesc" = "Bazı oyunlar BIOS olmadan düzgün çalışmayabilir.";
 "WiiKeysBinDesc" = "Wii oyunlarını oynamak için BootMii formatında keys.bin gerekir.";
+"WiiNandDesc" = "Wii Sistem Menüsünü kullanmak için BootMii biçiminde NAND yedeği.";
+"WiiNandImportHeadsUp" = "NAND yedeğinin içe aktarılması mevcut Wii kanallarının ve kayıt verilerinin yerini alacaktır.";
 "WiimoteSideways" = "Wiimote Yatay";
 "DolphinCoreWraning" = "dolphin çekirdeğinin şu anki JITless performans sınırları nedeniyle, oyun emülasyonu sırasında cihaz ısınabilir ve kare düşüşleriyle takılabilir; ancak perde arkasında birçok kahraman durmaksızın iyileştirme yapıyor. Her şey yavaş yavaş düzelecek, değil mi?";
 "DolphinSaveTips" = "Kayıt dosyalarını kendin yönetmek için Dosyalar uygulamasında şunu aç: Manic EMU - dolphin-emu - User.";

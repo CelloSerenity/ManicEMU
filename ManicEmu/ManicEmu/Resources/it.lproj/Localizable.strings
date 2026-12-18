@@ -1013,6 +1013,8 @@ Se vuoi migliorare il tuo setup, PlayCase è l’abbinamento perfetto per questa
 "DolphinGameIDMissing" = "Impossibile ottenere il GameID del gioco attuale, quindi i cheat code non possono essere modificati.";
 "BIOSCommondDesc" = "Alcuni giochi specifici potrebbero non funzionare correttamente senza un BIOS.";
 "WiiKeysBinDesc" = "Per giocare ai titoli Wii è necessario keys.bin in formato BootMii.";
+"WiiNandDesc" = "Backup NAND in formato BootMii per utilizzare il menu di sistema Wii.";
+"WiiNandImportHeadsUp" = "L’importazione di un backup NAND sostituirà i canali Wii e i dati di salvataggio esistenti.";
 "WiimoteSideways" = "Wiimote orizzontale";
 "DolphinCoreWraning" = "A causa degli attuali limiti prestazionali JITless del core dolphin, il dispositivo potrebbe surriscaldarsi e avere cali di frame durante l’emulazione, ma tanti eroi stanno lavorando dietro le quinte per ottimizzare. Tutto migliorerà gradualmente, no?";
 "DolphinSaveTips" = "Usa l’app File per aprire: Manic EMU - dolphin-emu - User e gestire autonomamente i file di salvataggio.";

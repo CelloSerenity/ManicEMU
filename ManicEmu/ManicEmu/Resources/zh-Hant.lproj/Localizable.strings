@@ -1015,6 +1015,8 @@ PlayCase 專注於高品質 iPhone 保護殼，設計時充分考慮了配件與
 "DolphinGameIDMissing" = "無法取得目前遊戲的 GameID，因此無法編輯作弊碼。";
 "BIOSCommondDesc" = "部分特定遊戲在沒有 BIOS 的情況下可能無法正常執行";
 "WiiKeysBinDesc" = "執行 Wii 遊戲需要 BootMii 格式的 keys.bin。";
+"WiiNandDesc" = "用於 Wii 系統選單的 BootMii 格式 NAND 備份。";
+"WiiNandImportHeadsUp" = "匯入 NAND 備份將取代現有的 Wii 頻道和遊戲存檔。";
 "WiimoteSideways" = "Wiimote 橫握";
 "DolphinCoreWraning" = "受限於現階段 dolphin 核心的 JITless 效能限制，遊戲模擬時裝置會發熱並出現卡頓掉幀，但背後還有許多英雄正在努力優化，一切都會慢慢變好的，對吧！";
 "DolphinSaveTips" = "請使用「檔案」App 開啟：Manic EMU - dolphin-emu - User，自行管理存檔檔案。";
