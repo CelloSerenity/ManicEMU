@@ -1,25 +1,25 @@
 name: Build iOS app
 
 on:
+  push:
   workflow_dispatch:
     inputs:
       ref:
-        description: Branch or commit to build
-        required: true
-        default: fix-livecontainer-bios-paths
+        description: Branch or commit to build (defaults to the selected revision)
+        required: false
 
 permissions:
   contents: read
 
 jobs:
   build:
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 120
     steps:
       - name: Check out source and dependencies
         uses: actions/checkout@v6
         with:
-          ref: ${{ inputs.ref }}
+          ref: ${{ inputs.ref || github.sha }}
           submodules: recursive
           lfs: true
           persist-credentials: false
