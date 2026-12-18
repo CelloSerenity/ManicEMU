@@ -7,6 +7,7 @@
 //
 
 import RealmSwift
+import UIKit
 
 enum GameOption: Int, CaseIterable {
     case rename,
@@ -32,7 +33,7 @@ enum GameOption: Int, CaseIterable {
          citraShader,
          citraRightEyeRender,
          azaharEmulationAccuracy,
-         pspJitType,
+         pspJitType,//deprecated
          pspRenderer,
          pspTexture,
          ps1Bios,
@@ -46,6 +47,7 @@ enum GameOption: Int, CaseIterable {
          ndsMicrophone,
          clownMDTvStandard,
          snesVRAM,
+         wswanRotation,
          coreSettings,
          saveState,
          quickLoadState,
@@ -80,9 +82,69 @@ enum GameOption: Int, CaseIterable {
          symbianDevice,
          wiiControllerMode,
          coverScraping,
-         dolphinCpuCore
+         dolphinCpuCore,
+         slowMotion,
+         ndsLidToggle,
+         editLink,
+         skinButtonBinding,
+         bitbop,
+         dualScreenPosition,
+         // tvOS-only menu entries. Cases stay in the shared enum so synced option order keeps the same raw values.
+         tvHideSkin,
+         tvScaling,
+         tvLayout,
+         playOnWatch,
+         psvEnableRearTouch,
+         psvUpdate,
+         psvPatch,
+         psvMod,
+         toggleCompanion,
+         psvTrophy,
+         shakeAction
         
     //When adding a new option, make sure to add it at the end; otherwise, it might affect the existing Prefference configurations
+
+    /// Edge length of the secondary screen relative to the main screen. Single-screen skins only.
+    enum DualScreenSize: Int, CaseIterable {
+        case large = 0
+        case medium = 1
+        case small = 2
+
+        var scale: CGFloat {
+            switch self {
+            case .large: return 1.0 / 3.0
+            case .medium: return 1.0 / 4.0
+            case .small: return 1.0 / 5.0
+            }
+        }
+
+        var title: String {
+            switch self {
+            case .large: R.string.localizable.dualScreenSizeLarge()
+            case .medium: R.string.localizable.dualScreenSizeMedium()
+            case .small: R.string.localizable.dualScreenSizeSmall()
+            }
+        }
+    }
+
+    /// Where the secondary screen sits inside the main screen. `hidden` gives it an empty rect.
+    enum DualScreenCorner: Int, CaseIterable {
+        case bottomRight = 0
+        case bottomLeft = 1
+        case topRight = 2
+        case topLeft = 3
+        case hidden = 4
+
+        var title: String {
+            switch self {
+            case .bottomRight: R.string.localizable.dualScreenCornerBottomRight()
+            case .bottomLeft: R.string.localizable.dualScreenCornerBottomLeft()
+            case .topRight: R.string.localizable.dualScreenCornerTopRight()
+            case .topLeft: R.string.localizable.dualScreenCornerTopLeft()
+            case .hidden: R.string.localizable.dualScreenCornerHidden()
+            }
+        }
+    }
     
     var icon: ASIcon {
         switch self {
@@ -90,7 +152,7 @@ enum GameOption: Int, CaseIterable {
                 .symbolImage(R.image.renameRegular_iconSymbols())
         case .cover, .coverScraping:
                 .symbolImage(R.image.cover_iconSymbols())
-        case .skins:
+        case .skins, .tvHideSkin:
                 .symbolImage(R.image.skin_iconSymbols())
         case .stateList:
                 .symbolImage(R.image.viewsavestates_iconSymbols())
@@ -106,7 +168,7 @@ enum GameOption: Int, CaseIterable {
                 .symbolImage(R.image.category_iconSymbols())
         case .genHomeMenu:
                 .symbolImage(R.image.home_iconSymbols())
-        case .copyLink:
+        case .copyLink, .editLink:
                 .symbolImage(R.image.link_iconSymbols())
         case .shareRom:
                 .symbolImage(R.image.shareRa_iconSymbols())
@@ -180,7 +242,7 @@ enum GameOption: Int, CaseIterable {
                 .symbolImage(R.image.airplay_iconSymbols())
         case .controllerSetting:
                 .symbolImage(R.image.controller_iconSymbols())
-        case .orientation:
+        case .orientation, .wswanRotation:
                 .symbolImage(R.image.autorotate_iconSymbols())
         case .gameOptionSort:
                 .symbolImage(R.image.systemtypeRegular_iconSymbols())
@@ -200,9 +262,9 @@ enum GameOption: Int, CaseIterable {
                 .symbolImage(R.image.themeRegular_iconSymbols())
         case .swapDisk:
                 .symbolImage(R.image.disc_iconSymbols())
-        case .airPlayScaling:
+        case .airPlayScaling, .tvScaling:
                 .symbolImage(R.image.proportions_iconSymbols())
-        case .airPlayLayout:
+        case .airPlayLayout, .dualScreenPosition, .tvLayout:
                 .symbolImage(R.image.layout_iconSymbols())
         case .triggerPro:
                 .symbolImage(R.image.triggerpro_iconSymbols())
@@ -224,6 +286,30 @@ enum GameOption: Int, CaseIterable {
                 .symbolImage(R.image.online_iconSymbols())
         case .symbianDevice:
                 .symbol(.candybarphone)
+        case .slowMotion:
+                .symbol(.slowmo)
+        case .ndsLidToggle:
+                .symbol(.squareTophalfFilled)
+        case .skinButtonBinding:
+                .symbolImage(R.image.keyboard_iconSymbols())
+        case .bitbop:
+                .symbolImage(R.image.bitbop_iconSymbols(), colors: [R.Color.Main])
+        case .playOnWatch:
+                .symbol(.applewatch)
+        case .psvEnableRearTouch:
+                .symbol(.handDrawFill)
+        case .psvUpdate:
+                .symbol(.arrowDownCircle)
+        case .psvPatch:
+                .symbol(.puzzlepieceExtension)
+        case .psvMod:
+                .symbol(.shippingbox)
+        case .toggleCompanion:
+                .symbol(.squareBottomhalfFilled)
+        case .psvTrophy:
+                .symbolImage(R.image.customTrophy())
+        case .shakeAction:
+                .symbol(.waveform)
         }
     }
     
@@ -255,6 +341,8 @@ enum GameOption: Int, CaseIterable {
             R.string.localizable.generateHomeMenu()
         case .copyLink:
             R.string.localizable.copyLaunchLinkTitle()
+        case .editLink:
+            R.string.localizable.editLink()
         case .retroAchievements:
             "RetroAchievements"
         case .cheatCode:
@@ -276,7 +364,7 @@ enum GameOption: Int, CaseIterable {
         case .azaharEmulationAccuracy:
             R.string.localizable.emulationAccuracy()
         case .pspJitType:
-            R.string.localizable.jitType()
+            ""
         case .pspRenderer:
             R.string.localizable.rendererTitle()
         case .pspTexture:
@@ -371,6 +459,40 @@ enum GameOption: Int, CaseIterable {
             R.string.localizable.coverScraping()
         case .dolphinCpuCore:
             R.string.localizable.cpuEmulationMethod()
+        case .slowMotion:
+            R.string.localizable.slowMotion()
+        case .wswanRotation:
+            R.string.localizable.wSwanRotateDisplay()
+        case .ndsLidToggle:
+            R.string.localizable.ndsLidToggle()
+        case .skinButtonBinding:
+            R.string.localizable.skinButtonBinding()
+        case .bitbop:
+            R.string.localizable.listenWithBitBop()
+        case .dualScreenPosition:
+            R.string.localizable.dualScreenPosition()
+        case .tvHideSkin:
+            R.string.localizable.tvHideSkin()
+        case .tvScaling:
+            R.string.localizable.tvScaling()
+        case .tvLayout:
+            R.string.localizable.tvLayout()
+        case .playOnWatch:
+            R.string.localizable.playOnWatch()
+        case .psvEnableRearTouch:
+            R.string.localizable.psvEnableRearTouch()
+        case .psvUpdate:
+            R.string.localizable.psvUpdatePatches()
+        case .psvPatch:
+            R.string.localizable.psvPatches()
+        case .psvMod:
+            R.string.localizable.psvManageMods()
+        case .toggleCompanion:
+            R.string.localizable.toggleCompanion()
+        case .psvTrophy:
+            R.string.localizable.psvTrophies()
+        case .shakeAction:
+            R.string.localizable.shakeAction()
         }
     }
     
@@ -382,8 +504,6 @@ enum GameOption: Int, CaseIterable {
             return R.string.localizable.shaderModeDesc()
         case .citraRightEyeRender:
             return R.string.localizable.renderRightEyeDesc()
-        case .pspJitType:
-            return R.string.localizable.jitTypeDesc()
         case .pspRenderer:
             return R.string.localizable.rendererDesc()
         case .pspTexture:
@@ -416,9 +536,22 @@ enum GameOption: Int, CaseIterable {
             return R.string.localizable.rewindDesc()
         case .airPlayLayout:
             return R.string.localizable.airPlayLayoutTips()
+        case .dualScreenPosition:
+            return R.string.localizable.dualScreenPositionDetail()
+        case .tvHideSkin:
+            return R.string.localizable.tvHideSkinDetail()
+        case .tvScaling:
+            return R.string.localizable.tvScalingDetail()
+        case .tvLayout:
+            return R.string.localizable.tvLayoutDetail()
+        case .playOnWatch:
+            return R.string.localizable.playOnWatchDetail()
+        case .toggleCompanion:
+            return R.string.localizable.toggleCompanionDetail()
         case .language:
             return R.string.localizable.consoleLanguageDesc()
-            
+        case .psvEnableRearTouch:
+            return R.string.localizable.psvEnableRearTouchDetail()
         default:
             return nil
         }
@@ -427,6 +560,7 @@ enum GameOption: Int, CaseIterable {
     private static let disableOptionsForMultiGames: [Self] = [
         .rename,
         .cover,
+        .editLink,
         .stateList,
         .importSave,
         .copyLink,
@@ -444,14 +578,25 @@ enum GameOption: Int, CaseIterable {
         .consoleHome,
         .amiibo,
         .simBlowing,
+        .shakeAction,
         .swapDisk,
         .insertDisc,
+        .ndsLidToggle,
+        .toggleCompanion,
+        .psvEnableRearTouch,
+        .psvUpdate,
+        .psvPatch,
+        .psvMod,
+        .psvTrophy
     ]
-    
     static let defaultGroupAndSort: [[Self]] = [
+        [
+            .bitbop
+        ],
         [
             .rename,
             .cover,
+            .editLink,
             .coverScraping,
             .skins
         ],
@@ -496,6 +641,15 @@ enum GameOption: Int, CaseIterable {
             .symbianDevice,
             .wiiControllerMode,
             .dolphinCpuCore,
+            .wswanRotation,
+            .ndsLidToggle,
+            .toggleCompanion,
+            .skinButtonBinding,
+            .psvEnableRearTouch,
+            .psvUpdate,
+            .psvPatch,
+            .psvMod,
+            .psvTrophy,
             .coreSettings,
         ],
         [
@@ -503,6 +657,7 @@ enum GameOption: Int, CaseIterable {
             .quickLoadState,
             .volume,
             .fastForward,
+            .slowMotion,
             .shaders,
             .screenShot,
             .haptic,
@@ -511,20 +666,26 @@ enum GameOption: Int, CaseIterable {
             .deadZone,
             .orientation,
             .swapScreen,
+            .dualScreenPosition,
             .resolution,
             .consoleHome,
             .amiibo,
             .hideControls,
             .simBlowing,
+            .shakeAction,
             .palette,
             .swapDisk,
             .airPlayScaling,
             .airPlayLayout,
             .triggerPro,
             .screenScaling,
+            .tvHideSkin,
+            .tvScaling,
+            .tvLayout,
             .insertDisc,
             .rewind,
             .netplay,
+            .playOnWatch,
             .reload,
             .quit
         ],
@@ -541,6 +702,14 @@ enum GameOption: Int, CaseIterable {
         ]
     ]
     
+    /// Running PokeDaisy DS core option. Absent means the core default, which is hidden.
+    static var pokeDaisyCompanionEnabled: Bool {
+        LibretroCore.sharedInstance().coreConfigValue(
+            EmulationCore.PokeDaisyDS.name,
+            key: SpecialCoreOption.pokedaisy_companion_view.rawValue
+        ) == "enabled"
+    }
+
     func accessory(for games: [Game]) -> Accessory {
         guard let firstGame = games.first else { return .chevron(nil) }
         
@@ -614,15 +783,6 @@ enum GameOption: Int, CaseIterable {
                 ($0.getExtraInt(key: extraKey) ?? 0) == firstGameValue
             }) {
                 return .chevron(firstGameValue == 0 ? "HLE" : "LLE")
-            }
-            
-        case .pspJitType:
-            let extraKey = ExtraKey.jitType.rawValue
-            let firstGameValue = firstGame.getExtraInt(key: extraKey) ?? 0
-            if games.allSatisfy({
-                ($0.getExtraInt(key: extraKey) ?? 0) == firstGameValue
-            }) {
-                return .chevron(firstGameValue == 0 ? "JIT" : "IR JIT")
             }
             
         case .pspRenderer:
@@ -794,7 +954,7 @@ enum GameOption: Int, CaseIterable {
                         //Gambatte
                         return .chevron(firstGame.pallete.optionForGambatte)
                         
-                    } else if firstGame.defaultCore == 1 {
+                    } else if firstGame.defaultCore == 1 || firstGame.defaultCore == 4 {
                         //mGBA
                         return .chevron(firstGame.pallete.optionForMGBA)
                         
@@ -803,6 +963,8 @@ enum GameOption: Int, CaseIterable {
                     }
                 } else if firstGame.gameType == .nes || firstGame.gameType == .fds {
                     return .chevron(firstGame.currentNesPalette.name)
+                } else if firstGame.effectiveGameType == .ws {
+                    return .chevron(firstGame.wswanPaletteTitle)
                 }
             }
             
@@ -876,6 +1038,35 @@ enum GameOption: Int, CaseIterable {
             } else if games.allSatisfy({ $0.swapScreen == firstGame.swapScreen }) {
                 return .chevron(firstGame.swapScreen ? R.string.localizable.on() : R.string.localizable.off())
             }
+
+        case .dualScreenPosition:
+            if games.allSatisfy({
+                $0.dualScreenSize == firstGame.dualScreenSize &&
+                $0.dualScreenCorner == firstGame.dualScreenCorner
+            }) {
+                return .chevron("\(firstGame.dualScreenSize.title) · \(firstGame.dualScreenCorner.title)")
+            }
+            
+        case .tvHideSkin:
+            let extraKey = ExtraKey.tvHideSkin.rawValue
+            let firstGameValue = firstGame.getExtraBool(key: extraKey) ?? false
+            if games.count == 1 {
+                return .switch(firstGameValue ? .on : .off)
+            } else if games.allSatisfy({
+                ($0.getExtraBool(key: extraKey) ?? false) == firstGameValue
+            }) {
+                return .chevron(firstGameValue ? R.string.localizable.on() : R.string.localizable.off())
+            }
+            
+        case .tvScaling:
+            if games.allSatisfy({ $0.tvScaling == firstGame.tvScaling }) {
+                return .chevron(firstGame.tvScaling.title)
+            }
+            
+        case .tvLayout:
+            if games.allSatisfy({ $0.tvLayout == firstGame.tvLayout }) {
+                return .chevron(firstGame.tvLayout.title)
+            }
             
         case .hideControls:
             let extraKey = ExtraKey.forceFullSkin.rawValue
@@ -924,7 +1115,7 @@ enum GameOption: Int, CaseIterable {
             let firstGameValue = firstGame.getExtraInt(key: extraKey) ?? 0
             if games.allSatisfy({
                 ($0.getExtraInt(key: extraKey) ?? 0) == firstGameValue
-            }) {
+            }), R.Strings.WiiControllers.indices.contains(firstGameValue) {
                 return .chevron(R.Strings.WiiControllers[firstGameValue])
             }
         
@@ -937,8 +1128,60 @@ enum GameOption: Int, CaseIterable {
                 return .chevron(R.Strings.DolphinCPUs[firstGameValue ? 0 : 1])
             }
             
+        case .slowMotion:
+            let extraKey = ExtraKey.slowMotionSpeed.rawValue
+            let firstGameValue = firstGame.getExtraInt(key: extraKey) ?? 0
+            if games.allSatisfy({
+                ($0.getExtraInt(key: extraKey) ?? 0) == firstGameValue
+            }) {
+                if firstGameValue == 0 {
+                    return .chevron(R.string.localizable.gameSettingFastForwardResume())
+                } else if let speed = SlowMotionSpeed(rawValue: firstGameValue) {
+                    return .chevron(speed.title)
+                }
+            }
+            
+        case .wswanRotation:
+            let extraKey = ExtraKey.wswanRotation.rawValue
+            let firstGameValue = firstGame.getExtraInt(key: extraKey) ?? 0
+            if games.allSatisfy({
+                ($0.getExtraInt(key: extraKey) ?? 0) == firstGameValue
+            }) {
+                if firstGameValue == 0 {
+                    return .chevron(R.string.localizable.skinSegmentLandscapeTitle())
+                } else {
+                    return .chevron(R.string.localizable.skinSegmentPortraitTitle())
+                }
+            }
+
+        case .playOnWatch:
+            let extraKey = ExtraKey.playOnWatch.rawValue
+            let firstGameValue = firstGame.getExtraBool(key: extraKey) ?? false
+            if games.count == 1 {
+                return .switch(firstGameValue ? .on : .off)
+            } else if games.allSatisfy({
+                ($0.getExtraBool(key: extraKey) ?? false) == firstGameValue
+            }) {
+                return .chevron(firstGameValue ? R.string.localizable.on() : R.string.localizable.off())
+            }
+            
+        case .psvEnableRearTouch:
+            let extraKey = ExtraKey.psvEnableRearTouch.rawValue
+            let firstGameValue = firstGame.getExtraBool(key: extraKey) ?? false
+            if games.count == 1 {
+                return .switch(firstGameValue ? .on : .off)
+            } else if games.allSatisfy({
+                ($0.getExtraBool(key: extraKey) ?? false) == firstGameValue
+            }) {
+                return .chevron(firstGameValue ? R.string.localizable.on() : R.string.localizable.off())
+            }
+
+        case .toggleCompanion:
+            return .switch(Self.pokeDaisyCompanionEnabled ? .on : .off)
+            
         case .rename,
                 .cover,
+                .editLink,
                 .skins,
                 .stateList,
                 .importSave,
@@ -960,10 +1203,19 @@ enum GameOption: Int, CaseIterable {
                 .consoleHome,
                 .amiibo,
                 .simBlowing,
+                .shakeAction,
                 .reload,
                 .quit,
                 .gameShortcut,
-                .coverScraping:
+                .coverScraping,
+                .ndsLidToggle,
+                .pspJitType,
+                .skinButtonBinding,
+                .bitbop,
+                .psvUpdate,
+                .psvPatch,
+                .psvMod,
+                .psvTrophy:
             break
         }
         return .chevron(nil)
@@ -979,10 +1231,15 @@ enum GameOption: Int, CaseIterable {
                 .consoleHome,
                 .amiibo,
                 .simBlowing,
+                .shakeAction,
                 .swapDisk,
                 .insertDisc,
                 .reload,
                 .quit,
+                .ndsLidToggle,
+                .toggleCompanion,
+                .pspJitType,
+                .psvEnableRearTouch,
             ]
         case .gameInfo:
             return disableOptionsForScene(.common) + [.rename, .genHomeMenu, .coverScraping]
@@ -1019,12 +1276,57 @@ enum GameOption: Int, CaseIterable {
                 .snesVRAM,
                 .symbianDevice,
                 .coverScraping,
-                .dolphinCpuCore
+                .dolphinCpuCore,
+                .bitbop,
+                .playOnWatch,
+                .psvUpdate,
+                .psvPatch,
+                .psvMod
             ]
         }
     }
     
     static func availableOptions(game: Game, scene: Scene = .common) -> [Self] {
+        #if os(tvOS)
+        return tvFiltered(allAvailableOptions(game: game, scene: scene))
+        #else
+        return allAvailableOptions(game: game, scene: scene)
+        #endif
+    }
+    
+    static func availableOptions(games: [Game], scene: Scene = .common) -> [Self] {
+        #if os(tvOS)
+        return tvFiltered(allAvailableOptions(games: games, scene: scene))
+        #else
+        return allAvailableOptions(games: games, scene: scene)
+        #endif
+    }
+    
+    #if os(tvOS)
+    /// Options that need touch, AirPlay, JIT, PDFKit, or the iOS-only cores never show on Apple TV.
+    private static let tvUnavailableOptions: Set<Self> = [
+        .haptic, .airplay, .airPlayScaling, .airPlayLayout, .orientation, .screenShot, .hideControls,
+        .jit, .copyLink, .editLink, .skinButtonBinding, .triggerPro,
+        .citraAdvanceToggle, .citraMode, .citraShader, .citraRightEyeRender, .bitbop, .gameOptionSort,
+        .manual, .playOnWatch
+    ]
+    
+    /// Transfer mode mirrors the iPhone library, so the library itself is edited on the iPhone.
+    private static let tvTransferUnavailableOptions: Set<Self> = [.delete, .rename, .importSave]
+    
+    private static func tvFiltered(_ options: [Self]) -> [Self] {
+        let isTransfer = TVStorage.shared.currentMode?.isTransfer == true
+        var unavailableOptions = tvUnavailableOptions
+#if SIDE_LOAD
+        unavailableOptions.remove(.jit)
+#endif
+        return options.filter { option in
+            !unavailableOptions.contains(option) && !(isTransfer && tvTransferUnavailableOptions.contains(option))
+        }
+    }
+    #endif
+    
+    private static func allAvailableOptions(game: Game, scene: Scene) -> [Self] {
         if game.isSymbianHomeMenu {
             var options: [Self] = [.rename,
                                    .cover,
@@ -1048,7 +1350,11 @@ enum GameOption: Int, CaseIterable {
             return options
         }
         
-        if game.gameType.externalType {
+        if game.isUrlGame {
+            return [.cover, .editLink, .delete]
+        }
+        
+        if game.gameType.externalType || game.isExternalPS2 {
             return [.rename, .cover, .delete]
         }
         
@@ -1061,26 +1367,19 @@ enum GameOption: Int, CaseIterable {
         }
         
         var allOptions = Set(GameOption.allCases)
+        allOptions.remove(.editLink)
         
         if GameType.gameTypes(multiPlatformFileExtension: game.fileExtension).count == 0 {
             allOptions.remove(.platformChange)
         }
         
         if game.gameType.supportCores.count == 0 ||
+            game.gameType.supportCores.count(where: { !$0.isEmpty }) == 1 ||
             (game.gameType == .ss && game.fileExtension.lowercased() == "iso") ||
-            game.isArticBaseHomeMenu {
+            game.isArticBaseHomeMenu ||
+            game.isSegaArcade {
             allOptions.remove(.switchCore)
         }
-        
-#if !SIDE_LOAD
-        if game.gameType == .md ||
-            game.gameType == ._32x ||
-            game.gameType == .arcade ||
-            game.isGearSystemCore {
-            //The App Store versions of md, 32x, arcade, ms, gg, and sg-1000 don’t support core switching.
-            allOptions.remove(.switchCore)
-        }
-#endif
         
         if game.gameType != .dos || game.isDOSHomeMenuGame {
             allOptions.remove(.genHomeMenu)
@@ -1185,6 +1484,10 @@ enum GameOption: Int, CaseIterable {
         if !game.supportSwapScreen {
             allOptions.remove(.swapScreen)
         }
+
+        if (game.gameType != .ds && game.gameType != ._3ds) {
+            allOptions.remove(.dualScreenPosition)
+        }
         
         if !game.supportResolution {
             allOptions.remove(.resolution)
@@ -1212,6 +1515,7 @@ enum GameOption: Int, CaseIterable {
         
         if !game.supportAirPlayLayout {
             allOptions.remove(.airPlayLayout)
+            allOptions.remove(.tvLayout)
         }
         
         if !game.supportScreenScaling {
@@ -1223,11 +1527,11 @@ enum GameOption: Int, CaseIterable {
         }
         
         if PlayViewController.isWFCConnect {
-            allOptions.subtract([.saveState, .quickLoadState, .fastForward, .stateList, .cheatCode, .rewind])
+            allOptions.subtract([.saveState, .quickLoadState, .fastForward, .stateList, .cheatCode, .rewind, .slowMotion])
         }
         
         if PlayViewController.isHardcoreMode {
-            allOptions.subtract([.quickLoadState, .cheatCode, .triggerPro, .rewind])
+            allOptions.subtract([.quickLoadState, .cheatCode, .triggerPro, .rewind, .slowMotion])
         }
         
         if !game.supportRewind {
@@ -1251,19 +1555,69 @@ enum GameOption: Int, CaseIterable {
         }
         
         if game.gameType != .wii {
-            allOptions.remove(.wiiControllerMode)
+            allOptions.subtract([.wiiControllerMode, .shakeAction])
         }
         
         if !game.isDolphinCore || (LibretroCore.jitAvailable() && game.jit) {
             allOptions.remove(.dolphinCpuCore)
         }
         
+        if !game.supportSlowMotion {
+            allOptions.remove(.slowMotion)
+        }
+        
+        if game.gameType != .wsc {
+            allOptions.remove(.wswanRotation)
+        }
+        
+        if game.gameType != .ds {
+            allOptions.remove(.ndsLidToggle)
+        }
+        // PokeDaisy DS only, and only while playing. Other scenes drop it in disableOptionsForScene.
+        if game.gameType == .ds, game.isPokeDaisyCore {
+            allOptions.subtract([.ndsMicrophone, .ndsGbaSlot, .ndsLidToggle, .ndsSystemType])
+        } else {
+            allOptions.remove(.toggleCompanion)
+        }
+        
+        if game.gameType != .flash {
+            allOptions.remove(.skinButtonBinding)
+        }
+        
+        if game.gameType == .psv {
+            if scene == .gaming {
+                allOptions.subtract([.cheatCode, .coreSettings])
+            }
+            allOptions.subtract([.shareRom, .reload])
+        } else {
+            allOptions.remove(.psvEnableRearTouch)
+            allOptions.subtract([.psvUpdate, .psvPatch, .psvMod, .psvTrophy])
+        }
+        
+        if !game.gameType.supportBitBop {
+            allOptions.remove(.bitbop)
+        }
+        
+#if os(iOS) && (SIDE_LOAD_WATCH || !SIDE_LOAD)
+        // Category switches such as GB → CHM are not watch systems, so the switch stays hidden.
+        if WatchSyncService.systemIdentifier(game.effectiveGameType) == nil {
+            allOptions.remove(.playOnWatch)
+        }
+#else
+        allOptions.remove(.playOnWatch)
+#endif
+        
+#if !os(tvOS)
+        // Compiled for synced option order, but these only appear on Apple TV.
+        allOptions.subtract([.tvHideSkin, .tvScaling, .tvLayout])
+#endif
+        
         allOptions.subtract(disableOptionsForScene(scene))
         
         return Array(allOptions)
     }
     
-    static func availableOptions(games: [Game], scene: Scene = .common) -> [Self] {
+    private static func allAvailableOptions(games: [Game], scene: Scene) -> [Self] {
         guard games.count > 0 else { return [] }
         
         if games.count == 1 {
@@ -1304,7 +1658,8 @@ enum GameOption: Int, CaseIterable {
                                                             .palette,
                                                             .triggerPro,
                                                             .gameShortcut,
-                                                            .symbianDevice],
+                                                            .symbianDevice,
+                                                            .skinButtonBinding],
                                                   condition: {
                 !games.allSatisfy({ $0.gameType == firstGame.gameType })
             })
@@ -1368,7 +1723,31 @@ enum GameOption: Int, CaseIterable {
                 result.append(.screenShot)
             }
         }
+        if game.gameType == .psv {
+            result.removeAll(where: { $0 == .reload })
+            result.append(.psvEnableRearTouch)
+        }
         return result
+    }
+    
+    /// Sort-screen source. tvOS-only options stay out of the iOS list; their raw values still exist for synced order.
+    static var sortableCases: [GameOption] {
+#if os(tvOS)
+        allCases
+#else
+        allCases.filter { $0 != .tvHideSkin && $0 != .tvScaling && $0 != .tvLayout }
+#endif
+    }
+    
+    static var sortableDefaultGroupAndSort: [[GameOption]] {
+#if os(tvOS)
+        defaultGroupAndSort
+#else
+        defaultGroupAndSort.compactMap { group in
+            let filtered = group.filter { $0 != .tvHideSkin && $0 != .tvScaling && $0 != .tvLayout }
+            return filtered.isEmpty ? nil : filtered
+        }
+#endif
     }
     
     static func groupAndSortOptions(_ options: [Self]) -> [[Self]] {

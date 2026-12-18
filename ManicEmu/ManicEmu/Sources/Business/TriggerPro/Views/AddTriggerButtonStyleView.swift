@@ -73,7 +73,9 @@ class AddTriggerButtonStyleView: BaseView {
                 guard let self = self else { return }
                 if self.style == .custom {
                     //上传照片
-                    ImageFetcher.showCommonFetcher(sources: [.capture, .library, .file], completion: { [weak self] image, _ in
+                    ImageFetcher.showCommonFetcher(sources: [.capture, .library, .file],
+                                                   in: self.hostingWindowScene,
+                                                   completion: { [weak self] image, _ in
                         if let image = image?.scaled(toSize: self?.buttonSize ?? TriggerItem.Style.custom.defaultSize) {
                             self?.triggerButton.image = image
                             self?.didImageChange?(image)
@@ -103,6 +105,11 @@ class AddTriggerButtonStyleView: BaseView {
             textField.onChange { [weak textField, weak self] _ in
                 guard let self, let textField else { return }
                 self.handleCommittedTextChange(textField)
+            }
+            textField.isFocusable = true
+            textField.onFocusConfirm = { [weak self] in
+                self?.titleTextField.becomeFirstResponder()
+                return true
             }
             return textField
         }()
@@ -223,7 +230,7 @@ class AddTriggerButtonStyleView: BaseView {
             view.minimumTrackTintColor = R.Color.Main
             view.maximumTrackTintColor = R.Color.BackgroundTertiary
             view.enableFocusAdjustment()
-            view.enableFocusEffects = false
+            view.focusEffectStyle = .roundCorner
             return view
         }()
         

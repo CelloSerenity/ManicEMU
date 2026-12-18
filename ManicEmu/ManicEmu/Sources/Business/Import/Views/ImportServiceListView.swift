@@ -24,36 +24,39 @@ class ImportServiceListView: BaseView {
         view.toolsView.didTapButton = { [weak self] index in
             guard let self = self else { return }
             if index == 0 {
-                //download
+                // Downloads
                 DownloadManageView.show()
             } else if index == 1 {
-                //question
+                // Import guide
                 ASWebView.show(url: R.URLs.GameImportGuide)
-            } else if index == 2 {
-                //More
-                ChevronSheetView.show(stringOptions: [
-                    R.string.localizable.fetchGamesFromMeloNX(),
-                    R.string.localizable.fetchGamesFromXeniOS(),
-                    R.string.localizable.fetchGamesFromDukeX(),
-                    R.string.localizable.fetchGamesFromARMSX2(),
-                ], completion: { [weak self] index in
-                    guard let self else { return }
-                    if let index {
-                        var type: EmulatorInteractionKit.EmulatorType? = nil
-                        if index == 0 {
-                            type = .meloNX
-                        } else if index == 1 {
-                            type = .xeniOS
-                        } else if index == 2 {
-                            type = .dukeX
-                        } else if index == 3 {
-                            type = .armsx2
-                        }
-                        if let type {
-                            EmulatorInteractionKit.fetchGames(type: type)
-                        }
+            }
+            else if index == 2 {
+                // More: URL games and fetching from other emulators are iOS only.
+#if !os(tvOS)
+                ChevronSheetView.show(sections: [
+                    (header: R.string.localizable.addGameLink(),
+                     cells: [.iconTitleChevronCell(icon: .symbolImage(R.image.link_iconSymbols()),
+                                                   title: R.string.localizable.addGameLink())]),
+                    (header: R.string.localizable.fetchGamesFromOtherEmulators(),
+                     cells: [
+                        .iconTitleChevronCell(title: R.string.localizable.fetchGamesFromMeloNX()),
+                        .iconTitleChevronCell(title: R.string.localizable.fetchGamesFromXeniOS()),
+                        .iconTitleChevronCell(title: R.string.localizable.fetchGamesFromDukeX()),
+                        .iconTitleChevronCell(title: R.string.localizable.fetchGamesFromARMSX2()),
+                        .iconTitleChevronCell(title: R.string.localizable.fetchGamesFromMeloCafe())
+                     ])
+                ], completion: { indexPath in
+                    guard let indexPath else { return }
+                    if indexPath.section == 0 {
+                        AddUrlGameView.show()
+                        return
+                    }
+                    let types: [EmulatorInteractionKit.EmulatorType] = [.meloNX, .xeniOS, .dukeX, .armsx2, .melocafe]
+                    if types.indices.contains(indexPath.row) {
+                        EmulatorInteractionKit.fetchGames(type: types[indexPath.row])
                     }
                 })
+#endif
             }
         }
         
@@ -73,16 +76,34 @@ class ImportServiceListView: BaseView {
         view.delegate = self
         view.contentInset = getCollectionViewContentInset()
         view.isFocusable = true
+        if UIDevice.isPhoneDuo {
+            view.insetsLayoutMarginsFromSafeArea = false
+        }
         return view
     }()
     
-    //文件单独一个section
+    // Files has its own section
+#if os(tvOS)
+    private let fileService = ImportService.genService(type: .files, detail: R.string.localizable.tvImportServiceListFilesDetail())
+#else
     private let fileService = ImportService.genService(type: .files, detail: R.string.localizable.importServiceListFilesDetail())
+#endif
     
     private var serviceUpdateToken: NotificationToken? = nil
+    /// Context-menu API shows a custom sheet and returns nil, so UIKit would otherwise treat the long-press as a tap.
+    private var suppressSelectionFromLongPress = false
+    private var isPresentingServiceLongPressMenu = false
     private var services: [ImportService] = {
         var services: [ImportService] = []
-        //默认添加wifi、粘贴板、多碟助手、RomPatcher
+#if os(tvOS)
+        services.append(ImportService.genService(type: .multiDisc))
+        
+        services.append(ImportService.genService(type: .samba))
+        
+        services.append(ImportService.genService(type: .webdav))
+        
+        services.append(ImportService.genService(type: .romm))
+#else
         services.append(ImportService.genService(type: .wifi, detail: WebServer.shard.isRunning ? R.string.localizable.importServiceListWiFiOnDetail(WebServer.shard.ipAddress) : R.string.localizable.importServiceListWiFiOffDetail()))
         
         services.append(ImportService.genService(type: .paste, detail: R.string.localizable.importServiceListPasteDetail()))
@@ -90,8 +111,17 @@ class ImportServiceListView: BaseView {
         services.append(ImportService.genService(type: .multiDisc))
         
         services.append(ImportService.genService(type: .romPatcher))
+#endif
         return services
     }()
+    
+    private var stopGameNotification: Any? = nil
+    
+    deinit {
+        if let stopGameNotification {
+            NotificationCenter.default.removeObserver(stopGameNotification)
+        }
+    }
     
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -118,10 +148,55 @@ class ImportServiceListView: BaseView {
         }
         
         addSubview(importNavigationView)
-        importNavigationView.snp.makeConstraints { make in
-            make.leading.trailing.equalToSuperview()
+        updateNavigationViewConstraints()
+        
+        stopGameNotification = NotificationCenter.default.addObserver(forName: R.NotificationName.StopPlayGame, object: nil, queue: .main) { [weak self] _ in
+            DispatchQueue.main.asyncAfter(delay: 0.35, execute: { [weak self] in
+                guard let self else { return }
+                if let cell = self.collectionView.cellForItem(at: IndexPath(row: 0, section: 0)) as? ImportMottoCollectionViewCell {
+                    cell.updateViews(isLandscape: isLandscapeLayout)
+                }
+                self.collectionView.reloadData()
+            })
+        }
+    }
+    
+    private func updateNavigationViewConstraints() {
+        importNavigationView.snp.remakeConstraints { make in
+            if UIDevice.isPhoneDuoOuter && UIDevice.currentOrientation == .landscapeRight {
+                if let cameraArea = DuoLayoutKit.sideStrip()?.cameraArea() {
+                    make.leading.equalToSuperview().inset(cameraArea.width - R.Size.ContentSpaceMedium)
+                    make.top.equalToSuperview().offset((cameraArea.height - R.Size.NavigationHeight)/2)
+                } else {
+                    make.leading.equalToSuperview().inset(R.Size.iPhoneDuoOuterCameraEdge + R.Size.iPhoneDuoOuterCameraSize.width - R.Size.ContentSpaceMedium)
+                    make.top.equalToSuperview().offset(R.Size.iPhoneDuoOuterCameraEdge)
+                }
+                make.trailing.equalToSuperview()
+            } else {
+#if os(tvOS)
+                make.leading.trailing.equalTo(safeAreaLayoutGuide)
+#else
+                make.leading.trailing.equalToSuperview()
+#endif
+                make.top.equalToSuperview().offset(R.Size.ContentInsetTop(window: hostingWindow))
+            }
             make.height.equalTo(R.Size.NavigationHeight)
-            make.top.equalToSuperview().offset(UIDevice.isPhone && UIDevice.isLandscape ? 0 : R.Size.ContentInsetTop)
+        }
+    }
+    
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        if UIDevice.isPhone {
+            importNavigationView.snp.updateConstraints { make in
+                make.top.equalToSuperview().offset(R.Size.ContentInsetTop(window: hostingWindow))
+            }
+        }
+        if UIDevice.isPhoneDuo {
+            updateNavigationViewConstraints()
+        }
+        
+        if UIDevice.isPad || UIDevice.isTV {
+            collectionView.contentInset = getCollectionViewContentInset()
         }
     }
     
@@ -129,21 +204,32 @@ class ImportServiceListView: BaseView {
         fatalError("init(coder:) has not been implemented")
     }
     
+    private var isLandscapeLayout: Bool {
+        var isLandscape = preferredLayoutStyle == .landscape
+        if isLandscape, (UIDevice.isPad || UIDevice.isTV), !isWindowHasEnoughSpaceforIpadMultiColumnLayout {
+            isLandscape = false
+        }
+        return isLandscape
+    }
+    
     private func createLayout() -> UICollectionViewLayout {
-        let layout = UICollectionViewCompositionalLayout { sectionIndex, env in
-            
+        let configuration = UICollectionViewCompositionalLayoutConfiguration()
+        configuration.contentInsetsReference = UIDevice.isPhoneDuo ? .none : .safeArea
+        let layout = UICollectionViewCompositionalLayout(sectionProvider: { [weak self] sectionIndex, env in
+            guard let self else { return nil }
+            let isLandscape = self.isLandscapeLayout
             let widthDimension: NSCollectionLayoutDimension
             if sectionIndex == 0 {
-                widthDimension = .fractionalWidth(UIDevice.isLandscape ? 0.5 : 1)
+                widthDimension = .fractionalWidth(isLandscape ? 0.5 : 1)
             } else {
-                widthDimension = .fractionalWidth(UIDevice.isLandscape ? 0.25 : 0.5)
+                widthDimension = .fractionalWidth(isLandscape ? 0.25 : 0.5)
             }
             
             let heightDimension: NSCollectionLayoutDimension
             if sectionIndex == 0 {
-                heightDimension = .estimated(100)
+                heightDimension = .estimated(sizeScaled(100.0))
             } else {
-                heightDimension = .absolute(154)
+                heightDimension = .absolute(sizeScaled(154.0))
             }
             
             //item
@@ -154,9 +240,9 @@ class ImportServiceListView: BaseView {
             //group
             let count: Int
             if sectionIndex == 0 {
-                count = UIDevice.isLandscape ? 2 : 1
+                count = isLandscape ? 2 : 1
             } else {
-                count = UIDevice.isLandscape ? 4 : 2
+                count = isLandscape ? 4 : 2
             }
             let groupLayoutSize = NSCollectionLayoutSize(widthDimension: .fractionalWidth(1),
                                                          heightDimension: heightDimension)
@@ -176,14 +262,14 @@ class ImportServiceListView: BaseView {
             
             if sectionIndex == 1 {
                 let footerItem = NSCollectionLayoutBoundarySupplementaryItem(layoutSize: NSCollectionLayoutSize(widthDimension: .fractionalWidth(1),
-                                                                                                                heightDimension: .estimated(150)),
+                                                                                                                heightDimension: .estimated(sizeScaled(150.0))),
                                                                              elementKind: UICollectionView.elementKindSectionFooter,
                                                                              alignment: .bottom)
                 section.boundarySupplementaryItems.append(footerItem)
             }
             return section
             
-        }
+        }, configuration: configuration)
         return layout
     }
     
@@ -194,30 +280,32 @@ class ImportServiceListView: BaseView {
     }
     
     private func getCollectionViewContentInset() -> UIEdgeInsets {
-        var top = R.Size.ContentInsetTop
-        if UIDevice.isLandscape {
+        var top = R.Size.ContentInsetTop(window: hostingWindow)
+        if isLandscapeLayout {
             top += (R.Size.NavigationHeight + R.Size.ContentSpaceLarge)
         }
-        let bottom = R.Size.ContentInsetBottom + R.Size.HomeTabBarSize.height + R.Size.ContentSpaceLarge
+        if UIDevice.isPhoneDuoOuter && UIDevice.currentOrientation == .landscapeRight {
+            top += R.Size.ContentSpaceLarge
+        }
+        let bottom = R.Size.ContentInsetBottom(window: hostingWindow) + R.Size.HomeTabBarSize.height + R.Size.ContentSpaceLarge
         return .insets(top: top, bottom: bottom)
     }
 }
 
 extension ImportServiceListView: ViewTransition {
-    func viewWillTransition() {
-        if let cell = collectionView.cellForItem(at: IndexPath(row: 0, section: 0)) as? ImportMottoCollectionViewCell {
-            cell.updateViews()
-        }
-    }
-    
     func viewAlongsideTransition() {
+        if let cell = collectionView.cellForItem(at: IndexPath(row: 0, section: 0)) as? ImportMottoCollectionViewCell {
+            cell.updateViews(isLandscape: isLandscapeLayout)
+        }
         if UIDevice.isPhone {
             importNavigationView.snp.updateConstraints { make in
-                make.top.equalToSuperview().offset(UIDevice.isPhone && UIDevice.isLandscape ? 0 : R.Size.ContentInsetTop)
+                make.top.equalToSuperview().offset(UIDevice.isPhone && isLandscapeLayout ? 0 : R.Size.ContentInsetTop(window: hostingWindow))
             }
-        } else if UIDevice.isPad, UIDevice.isLandscape {
-            collectionView.contentInset = getCollectionViewContentInset()
         }
+        collectionView.contentInset = getCollectionViewContentInset()
+        collectionView.reloadData({ [weak self] in
+            self?.collectionView.scrollToTop()
+        })
     }
 }
 
@@ -251,7 +339,7 @@ extension ImportServiceListView: UICollectionViewDataSource {
                     let enableSelectedEffect = WebServer.shard.isRunning ? true : false
                     if isOn {
                         cell?.enablePressEffect = enableSelectedEffect
-                        WebServer.shard.start()
+                        WebServer.shard.start(in: self?.hostingWindowScene)
                         service?.detail = R.string.localizable.importServiceListWiFiOnDetail(WebServer.shard.ipAddress)
                     } else {
                         cell?.enablePressEffect = enableSelectedEffect
@@ -280,11 +368,20 @@ extension ImportServiceListView: UICollectionViewDataSource {
             }
         }
         footer.channelButton.onFocusConfirm = {
+#if os(tvOS)
+            if Locale.prefersCN {
+                ASWebView.show(url: R.URLs.JoinQQ)
+            } else {
+                ASWebView.show(url: R.URLs.JoinDiscord)
+            }
+#else
             if Locale.prefersCN {
                 UIApplication.shared.open(R.URLs.JoinQQ)
             } else {
                 UIApplication.shared.open(R.URLs.JoinDiscord)
             }
+#endif
+            
             return true
         }
         return footer
@@ -292,10 +389,22 @@ extension ImportServiceListView: UICollectionViewDataSource {
 }
 
 extension ImportServiceListView: UICollectionViewDelegate {
+    func collectionView(_ collectionView: UICollectionView, shouldSelectItemAt indexPath: IndexPath) -> Bool {
+        if suppressSelectionFromLongPress {
+            suppressSelectionFromLongPress = false
+            return false
+        }
+        return true
+    }
+    
     func collectionView(_ collectionView: UICollectionView, didSelectItemAt indexPath: IndexPath) {
+        if suppressSelectionFromLongPress {
+            suppressSelectionFromLongPress = false
+            return
+        }
         if indexPath.section == 0, indexPath.row == 1 {
             //files
-            FilesImporter.shared.presentImportController()
+            FilesImporter.shared.presentImportController(in: hostingWindowScene)
             return
         }
         
@@ -303,23 +412,29 @@ extension ImportServiceListView: UICollectionViewDelegate {
         let service = services[indexPath.row]
         switch service.type {
         case .wifi:
+#if !os(tvOS)
             if WebServer.shard.isRunning {
                 UIPasteboard.general.string = WebServer.shard.ipAddress
                 UIView.makeToast(message: R.string.localizable.ipCopy())
             }
+#endif
+            break
             
         case .paste:
-            //读取粘贴板
-            PasteImporter.paste()
+#if !os(tvOS)
+            // Read the pasteboard
+            PasteImporter.paste(in: hostingWindowScene)
+#endif
+            break
             
         case .googledrive, .dropbox, .onedrive, .baiduyun, .aliyun:
             
             if !PurchaseManager.isMember {
-                topViewController()?.present(PurchaseViewController(featuresType: .import), animated: true)
+                topViewController(in: hostingWindowScene)?.present(PurchaseViewController(featuresType: .import), animated: true)
                 return
             }
             
-            //打开文件浏览器
+            // Open the file browser
             if let provider = service.cloudDriveProvider {
                 UIView.makeLoading()
                 CloudDriveConnetor.shard.renewToken(service: service, provider: provider) {
@@ -328,37 +443,52 @@ extension ImportServiceListView: UICollectionViewDelegate {
                 }
             }
             
-        case .samba, .webdav:
+        case .samba, .webdav, .romm:
             
             if !PurchaseManager.isMember {
-                topViewController()?.present(PurchaseViewController(featuresType: .import), animated: true)
+                topViewController(in: hostingWindowScene)?.present(PurchaseViewController(featuresType: .import), animated: true)
                 return
             }
             
+#if os(tvOS)
+            
+            if let _ = service.host {
+                if let provider = service.lanDriveProvider {
+                    FileBrowserView.show(provider: provider, navigationTitle: service.title)
+                }
+            } else {
+                LanServiceEditView.show(serviceType: service.type)
+            }
+            
+#else
             if let provider = service.lanDriveProvider {
                 FileBrowserView.show(provider: provider, navigationTitle: service.title)
             }
+#endif
             
         case .multiDisc:
-            //多碟助手
+            // Multi-disc helper
             MultiDiscBuilderView.show()
             
         case .romPatcher:
-            //RomPatcher
+#if !os(tvOS)
             RomPatcherView.show()
-        
+#endif
+            break
+            
         default:
             break
         }
     }
     
+#if !os(tvOS)
     //Long press to bring up an interactive menu (iOS 15 compatible)
     func collectionView(_ collectionView: UICollectionView, contextMenuConfigurationForItemAt indexPath: IndexPath, point: CGPoint) -> UIContextMenuConfiguration? {
         return contextMenuConfiguration(for: collectionView, at: indexPath)
     }
     
     //Long press to bring up an interactive menu (iOS 16+)
-    @available(iOS 16.0, *)
+    @available(iOS 16.0, tvOS 16.0, *)
     func collectionView(_ collectionView: UICollectionView, contextMenuConfigurationForItemsAt indexPaths: [IndexPath], point: CGPoint) -> UIContextMenuConfiguration? {
         guard let indexPath = indexPaths.first else { return nil }
         return contextMenuConfiguration(for: collectionView, at: indexPath)
@@ -370,20 +500,94 @@ extension ImportServiceListView: UICollectionViewDelegate {
         let service = services[indexPath.row]
         guard service.type != .wifi && service.type != .paste && service.type != .multiDisc && service.type != .romPatcher else { return nil }
         
-        ChevronSheetView.show(cellOptions: [.iconTitleChevronCell(icon: .symbolImage(R.image.delete_iconSymbols(), colors: [R.Color.Red]),
-                                                                  title: R.string.localizable.importServiceDelete(),
-                                                                  titleColor: R.Color.Red)],
-                              completion: { index in
-            if let _ = index {
-                ImportService.change { realm in
-                    if Settings.defalut.iCloudSyncEnable {
-                        service.isDeleted = true
+        suppressSelectionFromLongPress = true
+        if !isPresentingServiceLongPressMenu {
+            isPresentingServiceLongPressMenu = true
+            presentServiceLongPressMenu(service)
+            DispatchQueue.main.async { [weak self] in
+                self?.isPresentingServiceLongPressMenu = false
+            }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+            self?.suppressSelectionFromLongPress = false
+        }
+        return nil
+    }
+#endif
+    
+    private func presentServiceLongPressMenu(_ service: ImportService) {
+        if service.type == .romm {
+            ChevronSheetView.show(cellOptions: [
+                .iconTitleChevronCell(icon: .symbol(.arrowDown),
+                                      title: R.string.localizable.rommPullFromService()),
+                .iconTitleChevronCell(icon: .symbol(.arrowUp),
+                                      title: R.string.localizable.rommPushToService()),
+                .iconTitleChevronCell(icon: .symbolImage(R.image.delete_iconSymbols(), colors: [R.Color.Red]),
+                                      title: R.string.localizable.importServiceDelete(),
+                                      titleColor: R.Color.Red)
+            ], completion: { [weak self] index in
+                guard let self, let index else { return }
+                switch index {
+                case 0:
+                    self.confirmRommTransfer(service: service, pull: true)
+                case 1:
+                    self.confirmRommTransfer(service: service, pull: false)
+                case 2:
+                    self.deleteImportService(service)
+                default:
+                    break
+                }
+            })
+        } else {
+            ChevronSheetView.show(cellOptions: [.iconTitleChevronCell(icon: .symbolImage(R.image.delete_iconSymbols(), colors: [R.Color.Red]),
+                                                                      title: R.string.localizable.importServiceDelete(),
+                                                                      titleColor: R.Color.Red)],
+                                  completion: { [weak self] index in
+                if index != nil {
+                    self?.deleteImportService(service)
+                }
+            })
+        }
+    }
+    
+    private func deleteImportService(_ service: ImportService) {
+        ImportService.change { realm in
+            if Settings.defalut.iCloudSyncEnable {
+                service.isDeleted = true
+            } else {
+                realm.delete(service)
+            }
+        }
+    }
+    
+    private func confirmRommTransfer(service: ImportService, pull: Bool) {
+        let count = RommLibrary.shared.linkedGameCount(service: service)
+        guard count > 0 else {
+            UIView.makeToast(message: R.string.localizable.rommNoLinkedGames())
+            return
+        }
+        let detail = pull
+        ? R.string.localizable.rommPullConfirmDetail(count)
+        : R.string.localizable.rommPushConfirmDetail(count)
+        UIView.makeAlert(detail: detail,
+                         confirmTitle: R.string.localizable.confirmTitle(),
+                         confirmAction: {
+            Task {
+                await MainActor.run { UIView.makeLoading() }
+                let summary = pull
+                ? await RommLibrary.shared.pull(service: service)
+                : await RommLibrary.shared.push(service: service)
+                await MainActor.run {
+                    UIView.hideLoading()
+                    if summary.succeeded == 0 && summary.failed > 0 {
+                        UIView.makeToast(message: R.string.localizable.rommTransferFailed())
+                    } else if summary.failed == 0 {
+                        UIView.makeToast(message: R.string.localizable.rommTransferSuccess(summary.succeeded))
                     } else {
-                        realm.delete(service)
+                        UIView.makeToast(message: R.string.localizable.rommTransferPartial(summary.succeeded, summary.failed))
                     }
                 }
             }
         })
-        return nil
     }
 }

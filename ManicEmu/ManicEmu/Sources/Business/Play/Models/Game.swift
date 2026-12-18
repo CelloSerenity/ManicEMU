@@ -10,7 +10,6 @@
 import RealmSwift
 
 import IceCream
-import Citra
 import SmartCodable
 import Kingfisher
 
@@ -18,7 +17,9 @@ enum ThreeDSMode: Int, PersistableEnum {
     case compatibility, performance, quality
 }
 
-extension Game: CKRecordConvertible & CKRecordRecoverable {}
+extension Game: CKRecordConvertible & CKRecordRecoverable {
+    var isSyncable: Bool { !isAzaharArticBase }
+}
 
 class Game: Object, ObjectUpdatable {
     
@@ -110,13 +111,31 @@ class Game: Object, ObjectUpdatable {
     static let DsiHomeMenuPrimaryKey = "Home Menu (DSi)"
     static let DOSHomeMenuPrimaryKey = "Home Menu (DOSBox)"
     static let SymbianHomePrimary = "Home Menu (Symbian)"
+    /// Marker used by shortcut games that launch via a third-party URL scheme.
+    static let urlGameFileExtension = "url"
     
-    ///安全模式
+    /// CreamAsset filenames cannot contain URL `:`/`/`, so the Realm primary key is an MD5 of the launch URL.
+    static func urlGamePrimaryKey(for urlString: String) -> String {
+        urlString.data(using: .utf8)?.md5String ?? urlString
+    }
+    
+    /// Safe mode
     var safeMode = false
     
-    ///文件是否存在
+    /// Shortcut game stored as a URL scheme. Uses limited options, like `GameType.externalType`.
+    var isUrlGame: Bool {
+        getExtraBool(key: ExtraKey.isUrlGame.rawValue) == true
+            || fileExtension.lowercased() == Self.urlGameFileExtension
+    }
+    
+    /// Deep link used to open the third-party emulator. Falls back to `id` for older URL-as-primary-key rows.
+    var urlGameLaunchURL: String {
+        getExtraString(key: ExtraKey.urlGameURL.rawValue) ?? id
+    }
+    
+    /// ROM file exists locally. URL games have no ROM file but still count as present.
     var isRomExtsts: Bool {
-        if isAzaharArticBase || gameType == .symbian {
+        if isUrlGame || isAzaharArticBase || gameType == .symbian || gameType == .psv {
             return true
         }
         return FileManager.default.fileExists(atPath: romUrl.path)
@@ -126,25 +145,49 @@ class Game: Object, ObjectUpdatable {
         FileManager.default.fileExists(atPath: gameSaveUrl.path)
     }
     
-    /// 文件名 包含名称和扩展名
+    /// File name including extension.
     var fileName: String {
         "\(name).\(fileExtension)"
     }
     
-    //游戏文件路径
+    var rommRomId: Int? {
+        get {
+            if let value = getExtraInt(key: ExtraKey.rommRomId.rawValue) { return value }
+            if let number = getExtra(key: ExtraKey.rommRomId.rawValue) as? NSNumber { return number.intValue }
+            return nil
+        }
+        set { updateExtra(key: ExtraKey.rommRomId.rawValue, value: newValue) }
+    }
+    
+    var rommServiceId: String? {
+        get { getExtraString(key: ExtraKey.rommServiceId.rawValue) }
+        set { updateExtra(key: ExtraKey.rommServiceId.rawValue, value: newValue) }
+    }
+    
+    var rommPlayDurationPushed: Double {
+        get {
+            if let value = getExtraDouble(key: ExtraKey.rommPlayDurationPushed.rawValue) { return value }
+            if let value = getExtraInt(key: ExtraKey.rommPlayDurationPushed.rawValue) { return Double(value) }
+            if let number = getExtra(key: ExtraKey.rommPlayDurationPushed.rawValue) as? NSNumber { return number.doubleValue }
+            return 0
+        }
+        set { updateExtra(key: ExtraKey.rommPlayDurationPushed.rawValue, value: newValue) }
+    }
+    
+    // ROM file path
     var romUrl: URL {
         if isMultiFileGame {
             return URL(fileURLWithPath: R.Path.Data.appendingPathComponent(fileName.deletingPathExtension).appendingPathComponent(fileName))
         }
         
         var localUrl = URL(fileURLWithPath: R.Path.Data.appendingPathComponent(fileName))
-        
+#if !SIMULATOR
         if gameType == ._3ds,
            fileExtension.lowercased() == "app",
-           let ciaPath = CitraCore.shared().getCIAContentPath(identifier: identifierFor3DS, isSdmc: true) {
+           let ciaPath = ThreeDS.getCiaContentPath(identifier: identifierFor3DS, isSdmc: true) {
             localUrl = URL(fileURLWithPath: ciaPath)
             if !FileManager.default.fileExists(atPath: localUrl.path),
-               let urlInNand = CitraCore.shared().getCIAContentPath(identifier: identifierFor3DS, isSdmc: false){
+               let urlInNand = ThreeDS.getCiaContentPath(identifier: identifierFor3DS, isSdmc: false) {
                 localUrl = URL(fileURLWithPath: urlInNand)
             }
             return localUrl
@@ -157,7 +200,7 @@ class Game: Object, ObjectUpdatable {
                 return URL(string: "uid://\(app.uid)")!
             } else {
                 return URL(string: "uid://\(id)")!
-            }   
+            }
         } else if gameType == .ps1, fileExtension.lowercased() == "bin" {
             // Beetle/PCSX cannot load a raw .bin; prefer the sibling .cue when it exists.
             let cueUrl = localUrl.deletingPathExtension().appendingPathExtension("cue")
@@ -165,7 +208,7 @@ class Game: Object, ObjectUpdatable {
                 return cueUrl
             }
         }
-        
+#endif
         return localUrl
     }
     
@@ -196,10 +239,12 @@ class Game: Object, ObjectUpdatable {
     //游戏自带存档路径
     var gameSaveUrl: URL {
         if gameType == ._3ds {
+#if !SIMULATOR
             //存档 sdmc/Nintendo 3DS/000...0/000...0/title/[game-TID-high]/[game-TID-low]/data/00000001/
-            if let titlePath = CitraCore.shared().getTitlePath(identifier: identifierFor3DS, isSdmc: true) {
+            if let titlePath = ThreeDS.getTitlePath(identifier: identifierFor3DS, isSdmc: true) {
                 return URL(fileURLWithPath: titlePath.appendingPathComponent("data/00000001/"))
             }
+#endif
         }
         
         if gameType == .psp {
@@ -209,6 +254,9 @@ class Game: Object, ObjectUpdatable {
                 }
             }
         } else if gameType == .nes {
+            if defaultCore == 1 {
+                return URL(fileURLWithPath: R.Path.Bismuth.appendingPathComponent("\(name).srm"))
+            }
             return URL(fileURLWithPath: R.Path.Nestopia.appendingPathComponent("\(name).srm"))
         } else if gameType == .fds {
             return URL(fileURLWithPath: R.Path.Nestopia.appendingPathComponent("\(name).sav"))
@@ -269,14 +317,18 @@ class Game: Object, ObjectUpdatable {
             return URL(fileURLWithPath: R.Path.Holani.appendingPathComponent("\(name).srm"))
         } else if gameType == .pce {
             return URL(fileURLWithPath: R.Path.BeetlePCE.appendingPathComponent("\(name).srm"))
-        } else if gameType == .ngp {
+        } else if gameType == .ngp || effectiveGameType == .ngpc {
             return URL(fileURLWithPath: R.Path.BeetleNeoPop.appendingPathComponent("\(name).flash"))
+        } else if gameType == .wsc {
+            return URL(fileURLWithPath: R.Path.BeetleWonderSwan.appendingPathComponent("\(name).srm"))
         } else if gameType == .c64 {
             return URL(fileURLWithPath: R.Path.VICEx64sc.appendingPathComponent("\(name).nvr"))
         } else if gameType == .amiga {
             return URL(fileURLWithPath: R.Path.PUAE.appendingPathComponent("\(name).nvr"))
         } else if gameType == .j2me {
             return URL(fileURLWithPath: R.Path.Data.appendingPathComponent("\(name).\(defaultCore == 0 ? EmulationCore.J2meJS.name : EmulationCore.freej2me.name).\(gameType.manicEmuCore?.gameSaveFileExtension ?? "")"))
+        } else if gameType == .flash {
+            return URL(fileURLWithPath: R.Path.RuffleSaves.appendingPathComponent("\(name).\(gameType.manicEmuCore?.gameSaveFileExtension ?? "json")"))
         } else if gameType == .dos {
             if let enumerator = FileManager.default.enumerator(at: URL(fileURLWithPath: R.Path.DOSBoxPure), includingPropertiesForKeys: [.isDirectoryKey]) {
                 for case let fileURL as URL in enumerator {
@@ -305,13 +357,13 @@ class Game: Object, ObjectUpdatable {
             return nil
         }
     }
-
+    
     var gameIDForDolphin: String? {
         guard isDolphinCore else { return nil }
         let value = getExtraString(key: ExtraKey.dolphinGameID.rawValue)
         return (value?.isEmpty == false) ? value : nil
     }
-
+    
     /// Parse the ROM header into extras when the Game ID is missing.
     @discardableResult
     func ensureDolphinGameID() -> String? {
@@ -345,6 +397,13 @@ class Game: Object, ObjectUpdatable {
     }
     
     func isBIOSMissing(required: Bool = true) -> Bool {
+#if SIMULATOR
+        return false
+#endif
+        if gameType == .psv {
+            // Only the system firmware blocks launch. Font packages stay optional.
+            return !PSVEmulatorBridge.firmwareInstalled
+        }
         let requireBIOS: [BIOSItem]
         if gameType == .mcd {
             if defaultCore == 2 {
@@ -352,6 +411,10 @@ class Game: Object, ObjectUpdatable {
                 return false
             }
             requireBIOS = R.BIOS.MegaCDBios.filter({ required ? $0.required : true })
+        } else if gameType == ._32x {
+            // PicoDrive and JGenesis boot 32X without firmware.
+            guard isBlastEmCore else { return false }
+            requireBIOS = R.BIOS.S32XBios.filter({ required ? $0.required : true })
         } else if gameType == .ss {
             if defaultCore == 0 {
                 requireBIOS = Array(R.BIOS.SaturnBios[1...2]).filter({ required ? $0.required : true })
@@ -364,6 +427,8 @@ class Game: Object, ObjectUpdatable {
             requireBIOS = R.BIOS.FDSBios
         } else if gameType == .wii {
             requireBIOS = R.BIOS.WiiBios.filter({ required ? $0.required : true })
+        } else if isPCSX2Core {
+            requireBIOS = R.BIOS.PS2Bios.filter({ required ? $0.required : true })
         } else {
             return false
         }
@@ -419,6 +484,8 @@ class Game: Object, ObjectUpdatable {
     var libretroCore: EmulationCore? {
         if gameType == .psp {
             return .PPSSPP
+        } else if gameType == .nes && defaultCore == 1 {
+            return .Bismuth
         } else if gameType == .nes || gameType == .fds  {
             return .Nestopia
         } else if gameType == .snes {
@@ -439,6 +506,8 @@ class Game: Object, ObjectUpdatable {
             return .ClownMDEmu
         } else if isGearSystemCore {
             return .Gearsystem
+        } else if isBlastEmCore {
+            return .BlastEm
         } else if gameType == .ss {
             if self.fileExtension.lowercased() == "iso" || defaultCore == 1 {
                 return .Yabause
@@ -464,6 +533,10 @@ class Game: Object, ObjectUpdatable {
                 return .mGBA
             } else if defaultCore == 2 {
                 return .VBAM
+            } else if defaultCore == 3 {
+                return .MesenS
+            } else if defaultCore == 4 {
+                return .PokeDaisyGB
             }
         } else if gameType == .gba {
             if defaultCore == 0 {
@@ -472,25 +545,38 @@ class Game: Object, ObjectUpdatable {
                 return .VBAM
             } else if defaultCore == 2 {
                 return .gpSP
+            } else if defaultCore == 3 {
+                return .PokeDaisyGBA
             }
         } else if gameType == .dc {
             return .Flycast
         } else if gameType == .ds {
             if defaultCore == 0 {
                 return .melonDSDS
-            } else {
+            } else if defaultCore == 1 {
                 return .DeSmuME
+            } else if defaultCore == 2 {
+                return .PokeDaisyDS
             }
         } else if gameType == .doom {
             return .PrBoom
         } else if gameType == .arcade {
+            if isSegaArcade {
+                return .Flycast
+            }
             if defaultCore == 0 {
                 return .MAME
             } else {
                 return .FinalBurnNeo
             }
-        } else if gameType == ._3ds, defaultCore == 1 {
+        } else if gameType == ._3ds {
+#if os(tvOS)
             return .Azahar
+#else
+            if defaultCore == 1 {
+                return .Azahar
+            }
+#endif
         } else if gameType == .a2600 {
             return .Stella
         } else if gameType == .a5200 {
@@ -505,6 +591,8 @@ class Game: Object, ObjectUpdatable {
             return .BeetlePCE
         } else if gameType == .ngp {
             return .BeetleNeoPop
+        } else if gameType == .wsc {
+            return .BeetleWonderSwan
         } else if gameType == .c64 {
             return .VICEx64sc
         } else if gameType == .amiga {
@@ -522,6 +610,8 @@ class Game: Object, ObjectUpdatable {
     var libretroCorePath: String? {
         if gameType == .psp {
             return Bundle.main.path(forResource: "ppsspp.libretro", ofType: "framework", inDirectory: "Frameworks")
+        } else if gameType == .nes && defaultCore == 1 {
+            return Bundle.main.path(forResource: "bismuth.libretro", ofType: "framework", inDirectory: "Frameworks")
         } else if gameType == .nes || gameType == .fds  {
             return Bundle.main.path(forResource: "nestopia.libretro", ofType: "framework", inDirectory: "Frameworks")
         } else if gameType == .snes {
@@ -542,6 +632,8 @@ class Game: Object, ObjectUpdatable {
             return Bundle.main.path(forResource: "clownmdemu.libretro", ofType: "framework", inDirectory: "Frameworks")
         } else if isGearSystemCore {
             return Bundle.main.path(forResource: "gearsystem.libretro", ofType: "framework", inDirectory: "Frameworks")
+        } else if isBlastEmCore {
+            return Bundle.main.path(forResource: "blastem.libretro", ofType: "framework", inDirectory: "Frameworks")
         } else if gameType == .ss {
             if self.fileExtension.lowercased() == "iso" || defaultCore == 1 {
                 return Bundle.main.path(forResource: "yabause.libretro", ofType: "framework", inDirectory: "Frameworks")
@@ -569,6 +661,8 @@ class Game: Object, ObjectUpdatable {
                 return Bundle.main.path(forResource: "vbam.libretro", ofType: "framework", inDirectory: "Frameworks")
             } else if defaultCore == 3 {
                 return Bundle.main.path(forResource: "mesen-s.libretro", ofType: "framework", inDirectory: "Frameworks")
+            } else if defaultCore == 4 {
+                return Bundle.main.path(forResource: "pokedaisy.gbc.libretro", ofType: "framework", inDirectory: "Frameworks")
             }
         } else if gameType == .gba {
             if defaultCore == 0 {
@@ -577,8 +671,10 @@ class Game: Object, ObjectUpdatable {
                 return Bundle.main.path(forResource: "vbam.libretro", ofType: "framework", inDirectory: "Frameworks")
             } else if defaultCore == 2 {
                 return Bundle.main.path(forResource: "gpsp.libretro", ofType: "framework", inDirectory: "Frameworks")
+            } else if defaultCore == 3 {
+                return Bundle.main.path(forResource: "pokedaisy.gba.libretro", ofType: "framework", inDirectory: "Frameworks")
             }
-        } else if gameType == .dc {
+        } else if gameType == .dc || isSegaArcade {
             if LibretroCore.jitAvailable(), jit {
                 return Bundle.main.path(forResource: "flycast.libretro", ofType: "framework", inDirectory: "Frameworks")
             } else {
@@ -587,19 +683,27 @@ class Game: Object, ObjectUpdatable {
         } else if gameType == .ds {
             if defaultCore == 0 {
                 return Bundle.main.path(forResource: "melondsds.libretro", ofType: "framework", inDirectory: "Frameworks")
-            } else {
+            } else if defaultCore == 1 {
                 return Bundle.main.path(forResource: "desmume.libretro", ofType: "framework", inDirectory: "Frameworks")
+            } else if defaultCore == 2 {
+                return Bundle.main.path(forResource: "pokedaisy.ds.libretro", ofType: "framework", inDirectory: "Frameworks")
             }
         } else if gameType == .doom {
             return Bundle.main.path(forResource: "prboom.libretro", ofType: "framework", inDirectory: "Frameworks")
-        } else if gameType == .arcade {
+        } else if gameType == .arcade && !isSegaArcade {
             if defaultCore == 0 {
                 return Bundle.main.path(forResource: "mame.libretro", ofType: "framework", inDirectory: "Frameworks")
             } else {
                 return Bundle.main.path(forResource: "fbneo.libretro", ofType: "framework", inDirectory: "Frameworks")
             }
-        } else if gameType == ._3ds, defaultCore == 1 {
+        } else if gameType == ._3ds {
+#if os(tvOS)
             return Bundle.main.path(forResource: "azahar.libretro", ofType: "framework", inDirectory: "Frameworks")
+#else
+            if defaultCore == 1 {
+                return Bundle.main.path(forResource: "azahar.libretro", ofType: "framework", inDirectory: "Frameworks")
+            }
+#endif
         } else if gameType == .a2600 {
             return Bundle.main.path(forResource: "stella.libretro", ofType: "framework", inDirectory: "Frameworks")
         } else if gameType == .a5200 {
@@ -614,6 +718,8 @@ class Game: Object, ObjectUpdatable {
             return Bundle.main.path(forResource: "mednafen.pce.libretro", ofType: "framework", inDirectory: "Frameworks")
         } else if gameType == .ngp {
             return Bundle.main.path(forResource: "mednafen.ngp.libretro", ofType: "framework", inDirectory: "Frameworks")
+        } else if gameType == .wsc {
+            return Bundle.main.path(forResource: "mednafen.wswan.libretro", ofType: "framework", inDirectory: "Frameworks")
         } else if gameType == .c64 {
             return Bundle.main.path(forResource: "vice.x64sc.libretro", ofType: "framework", inDirectory: "Frameworks")
         } else if gameType == .amiga {
@@ -648,6 +754,16 @@ class Game: Object, ObjectUpdatable {
     
     var isClownMDEmuCore: Bool {
         if (gameType == .md && defaultCore == 0) || (gameType == .mcd && defaultCore == 2) {
+            return true
+        }
+        return false
+    }
+    
+    var isBlastEmCore: Bool {
+        if (gameType == .md && defaultCore == 2) ||
+            ((gameType == .ms || gameType == .gg || gameType == .sg1000) && defaultCore == 2) ||
+            (gameType == ._32x && defaultCore == 2) ||
+            (gameType == .mcd && defaultCore == 3) {
             return true
         }
         return false
@@ -723,7 +839,7 @@ class Game: Object, ObjectUpdatable {
     }
     
     var supportRetroAchievements: Bool {
-        if gameType == ._3ds || gameType == .doom || gameType == .a5200 || gameType == .dos || gameType == .symbian {
+        if gameType == ._3ds || gameType == .doom || gameType == .a5200 || gameType == .dos || gameType == .symbian || gameType == .psv {
             return false
         }
         if gameType == .arcade, defaultCore == 0 {
@@ -735,6 +851,19 @@ class Game: Object, ObjectUpdatable {
         if isJ2MECore {
             return false
         }
+        if isRuffleCore {
+            return false
+        }
+        // External PS2 launches ARMSX2, which does not use this achievement path.
+        if isExternalPS2 {
+            return false
+        }
+        // BlastEm only exposes SYSTEM_RAM for Mega Drive and Master System.
+        // 32X and Sega CD need extra RAM and publish no memory map, so achievements cannot run.
+        if isBlastEmCore, gameType == ._32x || gameType == .mcd {
+            return false
+        }
+        
         return true
     }
     
@@ -893,18 +1022,27 @@ class Game: Object, ObjectUpdatable {
     }
     
     var isLibretroType: Bool {
-        if isCitra3DS || isJGenesisCore || isJ2MECore {
+        if isCitra3DS || isJGenesisCore || isJ2MECore || isRuffleCore || isPCSX2Core || isPSVCore {
             return false
         }
         return true
     }
     
     var isCitra3DS: Bool {
+#if os(tvOS)
+        return false
+#else
         return gameType == ._3ds && defaultCore == 0
+#endif
     }
     
     var isAzahar3DS: Bool {
+#if os(tvOS)
+        // tvOS only ships Azahar for 3DS. Other platforms must not take this path.
+        return gameType == ._3ds
+#else
         return gameType == ._3ds && defaultCore == 1
+#endif
     }
     
     var isJGenesisCore: Bool {
@@ -913,6 +1051,30 @@ class Game: Object, ObjectUpdatable {
     
     var isJ2MECore: Bool {
         return gameType == .j2me
+    }
+
+    var isRuffleCore: Bool {
+        return gameType == .flash
+    }
+    
+    var isPCSX2Core: Bool {
+        return gameType == .ps2
+    }
+    
+    var isExternalPS2: Bool {
+        isPCSX2Core && (getExtraBool(key: ExtraKey.isExternalPS2.rawValue) ?? false)
+    }
+    
+    var isPSVCore: Bool {
+        return gameType == .psv
+    }
+    
+    /// Installed Vita title. Direct imports use this as the primary key; zip imports store it beside the original id.
+    var psvTitleID: String {
+        if let stored = getExtraString(key: ExtraKey.psvTitleID.rawValue), !stored.isEmpty {
+            return stored
+        }
+        return id
     }
     
     var coreNameForMultiSupport: String {
@@ -956,6 +1118,29 @@ class Game: Object, ObjectUpdatable {
             return scaling
         }
         return .stretch
+    }
+    
+    /// tvOS only. Missing means the skin stays visible.
+    var tvHideSkin: Bool {
+        getExtraBool(key: ExtraKey.tvHideSkin.rawValue) ?? false
+    }
+    
+    /// tvOS only. Used when `tvHideSkin` is on. Missing means core provided.
+    var tvScaling: GameOption.AirPlayScaling {
+        if let raw = getExtraInt(key: ExtraKey.tvScaling.rawValue),
+           let scaling = GameOption.AirPlayScaling(rawValue: raw) {
+            return scaling
+        }
+        return .coreProvided
+    }
+    
+    /// tvOS only. NDS and 3DS screen arrangement when `tvHideSkin` is on. Missing means embedded bottom right.
+    var tvLayout: GameOption.AirPlayLayout {
+        if let raw = getExtraInt(key: ExtraKey.tvLayout.rawValue),
+           let layout = GameOption.AirPlayLayout(rawValue: raw) {
+            return layout
+        }
+        return .embeddedBottomRight
     }
     
     var j2meScreenSize: J2MESize {
@@ -1063,7 +1248,8 @@ class Game: Object, ObjectUpdatable {
         if gameType == .gb ||
             (gameType == .dos && !isDOSHomeMenuGame) ||
             gameType == .pce ||
-            gameType == .ngp {
+            gameType == .ngp ||
+            gameType == .wsc {
             return true
         }
         return false
@@ -1078,15 +1264,17 @@ class Game: Object, ObjectUpdatable {
             return [.pce, .turbografx_16, .turbografx_cd, .supergrafx]
         } else if gameType == .ngp {
             return [.ngp, .ngpc]
+        } else if gameType == .wsc {
+            return [.wsc, .ws]
         }
         return []
     }
     
     func updateCategory(gameType: GameType) {
         guard supportChangeCategory else { return }
-        if gameType == .gb || gameType == .dos || gameType == .pce || gameType == .ngp {
+        if gameType == .gb || gameType == .dos || gameType == .pce || gameType == .ngp || gameType == .wsc {
             updateExtra(key: ExtraKey.gameTypeCategory.rawValue, value: 0)
-        } else if gameType == .chm || gameType == .win95 || gameType == .turbografx_16 || gameType == .ngpc {
+        } else if gameType == .chm || gameType == .win95 || gameType == .turbografx_16 || gameType == .ngpc || gameType == .ws {
             updateExtra(key: ExtraKey.gameTypeCategory.rawValue, value: 1)
         } else if gameType == .win98 || gameType == .turbografx_cd {
             updateExtra(key: ExtraKey.gameTypeCategory.rawValue, value: 2)
@@ -1116,7 +1304,7 @@ class Game: Object, ObjectUpdatable {
         return nil
     }
     
-    ///GB/DOS/PCE/NGP support category switching onto virtual GameTypes
+    /// GB/DOS/PCE/NGP/WSC support category switching onto virtual GameTypes.
     var effectiveGameType: GameType {
         virtualGameType ?? gameType
     }
@@ -1129,7 +1317,7 @@ class Game: Object, ObjectUpdatable {
             }
             //SS J2me的存档不切换
             let newSaveUrl = gameSaveUrl
-            if gameType != .ss, gameType != .j2me, FileManager.default.fileExists(atPath: oldSaveUrl.path) {
+            if gameType != .ss, gameType != .j2me, gameType != .flash, FileManager.default.fileExists(atPath: oldSaveUrl.path) {
                 try? FileManager.safeMoveItem(at: oldSaveUrl, to: newSaveUrl)
             }
             //处理DS的存档
@@ -1143,10 +1331,14 @@ class Game: Object, ObjectUpdatable {
             gameType == .pm ||
             isJGenesisCore ||
             gameType.externalType ||
+            isExternalPS2 ||
+            isUrlGame ||
             isAtari ||
             (gameType == .ss && defaultCore == 0) ||
             gameType == .dc ||
+            isSegaArcade ||
             gameType == .j2me ||
+            gameType == .flash ||
             gameType == .dos ||
             gameType == .symbian ||
             isClownMDEmuCore ||
@@ -1154,7 +1346,8 @@ class Game: Object, ObjectUpdatable {
             gameType == .amiga ||
             gameType == .c64 ||
             gameType == .sg1000 ||
-            gameType == .ngp  {
+            gameType == .ngp ||
+            isBlastEmCore {
             return false
         }
         return true
@@ -1164,8 +1357,10 @@ class Game: Object, ObjectUpdatable {
         if gameType == ._3ds ||
             gameType == .psp ||
             (gameType == .ss && defaultCore == 0) ||
-            gameType == .ds ||
-            gameType == .dc {
+            gameType == .ds && !isPokeDaisyCore ||
+            gameType == .dc ||
+            isDolphinCore ||
+            gameType == .wsc{
             return true
         }
         return false
@@ -1183,6 +1378,10 @@ class Game: Object, ObjectUpdatable {
             languages = R.Strings.DSConsoleLanguage
         } else if gameType == .dc {
             languages = R.Strings.DCConsoleLanguage
+        } else if isDolphinCore {
+            languages = R.Strings.DolphinLanguage
+        } else if gameType == .wsc {
+            languages = R.Strings.WSwanLanguage
         }
         return languages
     }
@@ -1195,19 +1394,18 @@ class Game: Object, ObjectUpdatable {
             gameType == .n64 ||
             (gameType == .ps1 && defaultCore == 0) ||
             gameType == .dc ||
+            isSegaArcade ||
             gameType == .dos ||
             gameType == .symbian ||
-            isDolphinCore {
+            isDolphinCore ||
+            gameType == .psv {
             return true
         }
         return false
     }
     
     var supportCoreSettings: Bool {
-        if isLibretroType || isJ2MECore || isCitra3DS {
-            return true
-        }
-        return false
+        return isLibretroType || isJ2MECore || isCitra3DS || isPCSX2Core || isPSVCore
     }
     
     func getCoverImage(completion: ((UIImage?) -> Void)? = nil) {
@@ -1234,7 +1432,8 @@ class Game: Object, ObjectUpdatable {
     
     var supportFastForward: Bool {
         if (gameType == .j2me && defaultCore != 0) ||
-            gameType == .symbian {
+            gameType == .symbian ||
+            gameType == .psv {
             return false
         }
         return true
@@ -1245,9 +1444,13 @@ class Game: Object, ObjectUpdatable {
             (gameType == .mcd && defaultCore != 0) ||
             (gameType == ._32x && defaultCore != 0) ||
             gameType == .j2me ||
+            gameType == .flash ||
             (gameType == .n64 && !isN64ParaLLEl) ||
             gameType.externalType ||
-            gameType == .symbian {
+            isUrlGame ||
+            gameType == .symbian ||
+            gameType == .ps2 ||
+            gameType == .psv {
             return false
         }
         return true
@@ -1266,15 +1469,26 @@ class Game: Object, ObjectUpdatable {
         }
         return false
     }
+
+    var dualScreenSize: GameOption.DualScreenSize {
+        let raw = getExtraInt(key: ExtraKey.dualScreenSize.rawValue) ?? GameOption.DualScreenSize.medium.rawValue
+        return GameOption.DualScreenSize(rawValue: raw) ?? .medium
+    }
+
+    var dualScreenCorner: GameOption.DualScreenCorner {
+        let raw = getExtraInt(key: ExtraKey.dualScreenPosition.rawValue) ?? GameOption.DualScreenCorner.bottomRight.rawValue
+        return GameOption.DualScreenCorner(rawValue: raw) ?? .bottomRight
+    }
     
     var supportResolution: Bool {
         if gameType == ._3ds ||
-            (gameType == .ds && defaultCore != 0) ||
+            (gameType == .ds && defaultCore == 1) ||
             gameType == .psp ||
             gameType == .n64 ||
             (gameType == .ps1 && defaultCore == 0) ||
             gameType == .dc ||
-            gameType == .doom {
+            gameType == .doom ||
+            gameType == .ps2 {
             return true
         }
         return false
@@ -1296,18 +1510,19 @@ class Game: Object, ObjectUpdatable {
     }
     
     var supportSimBlowing: Bool {
-        if gameType == ._3ds || gameType == .ds {
+        if gameType == ._3ds || (gameType == .ds && !isPokeDaisyCore) {
             return true
         }
         return false
     }
     
     var supportPalette: Bool {
-        if gameType == .nes ||
+        if (gameType == .nes && defaultCore != 1) ||
             gameType == .fds ||
             (gameType == .gb && defaultCore != 3) ||
             gameType == .vb ||
-            gameType == .pm {
+            gameType == .pm ||
+            effectiveGameType == .ws {
             return true
         }
         return false
@@ -1321,8 +1536,12 @@ class Game: Object, ObjectUpdatable {
     }
     
     var supportScreenScaling: Bool {
+        // PCSX2 reads its aspect ratio only at boot.
         if (gameType == .mcd && defaultCore != 0) ||
-            (gameType == ._32x && defaultCore != 0) {
+            (gameType == ._32x && defaultCore != 0) ||
+            gameType == .flash ||
+            isPCSX2Core ||
+            isPSVCore {
             return false
         }
         return true
@@ -1339,13 +1558,15 @@ class Game: Object, ObjectUpdatable {
     }
     
     var supportSaveState: Bool {
-        if gameType == .jaguar || gameType == .j2me || gameType == .symbian {
+        if gameType == .jaguar || gameType == .j2me || gameType == .flash || gameType == .symbian || gameType == .psv {
             return false
         }
         return true
     }
     
     var supportSave: Bool {
+        // PCSX2 keeps saves on shared memory cards, not in a per-game save file.
+        // PSV saves live in ux0 and use their own import and export path.
         if isDOSHomeMenuGame ||
             gameType == .sg1000 {
             return false
@@ -1374,8 +1595,8 @@ class Game: Object, ObjectUpdatable {
     
     /// Whether rewind is available. Requires savestate_features of serialized or higher.
     var supportRewind: Bool {
-        // Non-libretro and external types do not support rewind.
-        guard isLibretroType, !gameType.externalType else { return false }
+        // Non-libretro, external platforms, and URL shortcuts do not support rewind.
+        guard isLibretroType, !gameType.externalType, !isUrlGame, !isExternalPS2 else { return false }
         // Jaguar has savestate = false. DOOM, 3DS, DC, Symbian, NGC, and Wii are basic-only.
         if gameType == .jaguar ||
             gameType == .doom ||
@@ -1420,7 +1641,7 @@ class Game: Object, ObjectUpdatable {
                                                      storeValue: skinId)
             }
             
-            let prefferedEdgeSkin = SymbianOS.getOS(by: device).rawValue > SymbianOS.S60v3.rawValue
+            let preferredEdgeSkin = SymbianOS.getOS(by: device).rawValue > SymbianOS.S60v3.rawValue
             let realm = Database.realm
             var hadSetLandscapeSkin = false
             var hadSetPortraitSkin = false
@@ -1432,16 +1653,16 @@ class Game: Object, ObjectUpdatable {
                 //设置过横屏
                 hadSetLandscapeSkin = true
                 
-                if !prefferedEdgeSkin && skin.identifier == R.Strings.SymbianEdgeSkinIdentifier {
+                if !preferredEdgeSkin && skin.identifier == R.Strings.SymbianEdgeSkinIdentifier {
                     //要换成标准横屏
                     changeSkin(isLandScape: true, isFlex: false, isEdge: false)
-                } else if !prefferedEdgeSkin && skin.identifier == R.Strings.SymbianEdgeFlexSkinIdentifier {
+                } else if !preferredEdgeSkin && skin.identifier == R.Strings.SymbianEdgeFlexSkinIdentifier {
                     //切换到flex标准横屏
                     changeSkin(isLandScape: true, isFlex: true, isEdge: false)
-                } else if prefferedEdgeSkin && skin.identifier == R.Strings.SymbianSkinIdentifier {
+                } else if preferredEdgeSkin && skin.identifier == R.Strings.SymbianSkinIdentifier {
                     //切换Edge横屏
                     changeSkin(isLandScape: true, isFlex: false, isEdge: true)
-                } else if prefferedEdgeSkin && skin.identifier == R.Strings.SymbianSkinIdentifier {
+                } else if preferredEdgeSkin && skin.identifier == R.Strings.SymbianSkinIdentifier {
                     //切换Edge Flex横屏
                     changeSkin(isLandScape: true, isFlex: true, isEdge: true)
                 }
@@ -1453,16 +1674,16 @@ class Game: Object, ObjectUpdatable {
                let skin = realm.object(ofType: Skin.self, forPrimaryKey: skinId) {
                 //设置过竖屏
                 hadSetPortraitSkin = true
-                if !prefferedEdgeSkin && skin.identifier == R.Strings.SymbianEdgeSkinIdentifier {
+                if !preferredEdgeSkin && skin.identifier == R.Strings.SymbianEdgeSkinIdentifier {
                     //要换成标准竖屏
                     changeSkin(isLandScape: false, isFlex: false, isEdge: false)
-                } else if !prefferedEdgeSkin && skin.identifier == R.Strings.SymbianEdgeFlexSkinIdentifier {
+                } else if !preferredEdgeSkin && skin.identifier == R.Strings.SymbianEdgeFlexSkinIdentifier {
                     //切换到flex标准竖屏
                     changeSkin(isLandScape: false, isFlex: true, isEdge: false)
-                } else if prefferedEdgeSkin && skin.identifier == R.Strings.SymbianSkinIdentifier {
+                } else if preferredEdgeSkin && skin.identifier == R.Strings.SymbianSkinIdentifier {
                     //切换Edge竖屏
                     changeSkin(isLandScape: false, isFlex: false, isEdge: true)
-                } else if prefferedEdgeSkin && skin.identifier == R.Strings.SymbianSkinIdentifier {
+                } else if preferredEdgeSkin && skin.identifier == R.Strings.SymbianSkinIdentifier {
                     //切换Edge Flex竖屏
                     changeSkin(isLandScape: false, isFlex: true, isEdge: true)
                 }
@@ -1470,7 +1691,7 @@ class Game: Object, ObjectUpdatable {
             
             if !hadSetLandscapeSkin {
                 //需要设置横屏
-                if prefferedEdgeSkin {
+                if preferredEdgeSkin {
                     //切换Edge横屏
                     changeSkin(isLandScape: true, isFlex: false, isEdge: true)
                 } else {
@@ -1481,7 +1702,7 @@ class Game: Object, ObjectUpdatable {
             
             if !hadSetPortraitSkin {
                 //需要设置竖屏
-                if prefferedEdgeSkin {
+                if preferredEdgeSkin {
                     //切换Edge竖屏
                     changeSkin(isLandScape: false, isFlex: false, isEdge: true)
                 } else {
@@ -1581,20 +1802,26 @@ class Game: Object, ObjectUpdatable {
         return .S60v3
     }
     
-    func handleTapAction(forceQuick: Bool = false, saveState: GameSaveState? = nil) {
+    func handleTapAction(forceQuick: Bool = false,
+                         saveState: GameSaveState? = nil,
+                         in scene: UIWindowScene?) {
         if isNDSHomeMenuGame {
             let biosCompletion = gameType.isNDSBiosComplete()
             if (id == Game.DsHomeMenuPrimaryKey && !biosCompletion.isDSComplete) ||
                 (id == Game.DsiHomeMenuPrimaryKey && !biosCompletion.isDsiComplete) {
-                //弹出bios导入页面
+                // Prompt BIOS import when Home Menu BIOS files are missing.
                 BIOSSelectionView.show(gameType: gameType)
             } else {
-                PlayViewController.startGame(game: self, saveState: saveState)
+                PlayViewController.startGame(game: self, saveState: saveState, in: scene)
             }
         } else if isSymbianHomeMenu {
             SymbianFirmwareView.show()
         } else if Settings.defalut.quickGame || forceQuick {
-            PlayViewController.startGame(game: self, saveState: saveState)
+            if isUrlGame {
+                EmulatorInteractionKit.openExternalGameURL(urlGameLaunchURL)
+            } else {
+                PlayViewController.startGame(game: self, saveState: saveState, in: scene)
+            }
         } else {
             if gameType == .unknown {
                 PlatformSelectionView.show(games: [self])
@@ -1606,6 +1833,54 @@ class Game: Object, ObjectUpdatable {
     
     var isDolphinCore: Bool {
         gameType == .ngc || gameType == .wii
+    }
+
+    /// RC_CONSOLE_GAMECUBE (16) / RC_CONSOLE_WII (19) for Dolphin only; 0 keeps default hashing.
+    var retroAchievementsConsoleId: UInt {
+        if gameType == .ngc { return 16 }
+        if gameType == .wii { return 19 }
+        return 0
+    }
+    
+    var supportSlowMotion: Bool {
+        if isLibretroType && gameType != .symbian {
+            return true
+        }
+        return false
+    }
+    
+    var wswanPaletteTitle: String {
+        guard effectiveGameType == .ws else { return "default" }
+        let index = getExtraInt(key: ExtraKey.wswanPalette.rawValue) ?? 0
+        return GameOption.Palette.AllPaletteTitleForWS[index]
+    }
+    
+    var isNaomiGame: Bool {
+        guard gameType == .arcade else { return false }
+        return getExtraInt(key: ExtraKey.arcadeType.rawValue) == 1
+    }
+    
+    var isAtomiswaveGame: Bool {
+        guard gameType == .arcade else { return false }
+        return getExtraInt(key: ExtraKey.arcadeType.rawValue) == 2
+    }
+    
+    var isSegaSPGame: Bool {
+        guard gameType == .arcade else { return false }
+        return getExtraInt(key: ExtraKey.arcadeType.rawValue) == 3
+    }
+    
+    var isSegaArcade: Bool {
+        isNaomiGame || isAtomiswaveGame || isSegaSPGame
+    }
+    
+    var isPokeDaisyCore: Bool {
+        if ((gameType == .gb || gameType == .gbc) && defaultCore == 4) ||
+            (gameType == .gba && defaultCore == 3) ||
+            (gameType == .ds && defaultCore == 2) {
+            return true
+        }
+        return false
     }
 }
 

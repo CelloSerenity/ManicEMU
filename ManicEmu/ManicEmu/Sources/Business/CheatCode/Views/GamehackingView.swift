@@ -206,9 +206,16 @@ class GamehackingView: BaseView {
     private static var cachedContentRuleList: WKContentRuleList?
     
     private let game: Game
+    /// Built-in PCSX2 imports a downloaded .pnach. Other platforms keep the copy button.
+    private var isPS2Game: Bool { game.isPCSX2Core && !game.isExternalPS2 }
+    /// PS2 saves a .pnach and PSV saves a .psv. Both need the site's real download instead of the copy button.
+    private var capturesDownloadedCheatFile: Bool { isPS2Game || game.isPSVCore }
+    private var ps2DownloadDestination: URL?
+    private var ps2DownloadFilename: String?
     
     private var isOnGameDetailPage = false {
         didSet {
+            guard !capturesDownloadedCheatFile else { return }
             saveButton.isHidden = !isOnGameDetailPage
             if !isOnGameDetailPage {
                 updateSaveButtonTitle(selectedCount: 0)
@@ -272,7 +279,8 @@ class GamehackingView: BaseView {
         view.allowsBackForwardNavigationGestures = false
         view.isOpaque = false
         view.backgroundColor = R.Color.BackgroundPrimary
-        view.scrollView.contentInset = .insets(bottom: R.Size.ContentInsetBottom + R.Size.ButtonExtraLarge + R.Size.ContentSpaceLarge)
+        let buttonInset = capturesDownloadedCheatFile ? 0 : R.Size.ButtonExtraLarge + R.Size.ContentSpaceLarge
+        view.scrollView.contentInset = .insets(bottom: R.Size.ContentInsetBottom(window: hostingWindow) + buttonInset)
         
         return view
     }()
@@ -282,7 +290,7 @@ class GamehackingView: BaseView {
                                        titleColor: R.Color.LabelPrimary.forceStyle(.dark),
                                        titleAlignment: .center,
                                        background: R.Color.Main))
-        view.enableFocusEffects = false
+        view.focusEffectStyle = .roundCorner
         view.isHidden = true
         view.didTapButton = { [weak self] in
             self?.collectSelectedCheatsAndSave()
@@ -307,16 +315,18 @@ class GamehackingView: BaseView {
             make.top.equalTo(navigationView.snp.bottom)
             make.leading.bottom.trailing.equalToSuperview()
         }
-        addSubview(saveButton)
-        saveButton.snp.makeConstraints { make in
-            if UIDevice.isPad || (UIDevice.isPhone && UIDevice.isLandscape) {
-                make.width.equalTo(R.Size.ButtonMaxWidth)
-                make.centerX.equalToSuperview()
-            } else {
-                make.leading.trailing.equalTo(safeAreaLayoutGuide).inset(R.Size.ContentSpaceHuge)
+        if !capturesDownloadedCheatFile {
+            addSubview(saveButton)
+            saveButton.snp.makeConstraints { make in
+                if UIDevice.isPad || UIDevice.isTV || (UIDevice.isPhone && proHUDLayoutStyle() == .landscape) {
+                    make.width.equalTo(R.Size.ButtonMaxWidth)
+                    make.centerX.equalToSuperview()
+                } else {
+                    make.leading.trailing.equalTo(safeAreaLayoutGuide).inset(R.Size.ContentSpaceHuge)
+                }
+                make.bottom.equalToSuperview().inset(R.Size.ContentInsetBottom(window: hostingWindow))
+                make.height.equalTo(R.Size.ButtonExtraLarge)
             }
-            make.bottom.equalToSuperview().inset(R.Size.ContentInsetBottom)
-            make.height.equalTo(R.Size.ButtonExtraLarge)
         }
         
         prepareContentBlockerAndLoadInitialPage()
@@ -397,7 +407,8 @@ class GamehackingView: BaseView {
     }
     
     private func injectGameDetailPageHookIfNeeded() {
-        guard isOnGameDetailPage else { return }
+        // The hook replaces the site's download submit. PS2 needs that submit so the file can be captured.
+        guard isOnGameDetailPage, !capturesDownloadedCheatFile else { return }
         webView.evaluateJavaScript(GamehackingScript.hookScript)
     }
     
@@ -483,11 +494,30 @@ extension GamehackingView: WKNavigationDelegate {
         
         if Self.isGameDetailPageURL(webView.url),
            url.path.contains("sub.exportCodes.php") {
-            decisionHandler(.cancel)
+            // Other platforms open this export in Safari. PS2 lets it finish so the response can be saved.
+            decisionHandler(capturesDownloadedCheatFile ? .allow : .cancel)
             return
         }
         
         decisionHandler(.allow)
+    }
+    
+    func webView(_ webView: WKWebView, decidePolicyFor navigationResponse: WKNavigationResponse, decisionHandler: @escaping @MainActor (WKNavigationResponsePolicy) -> Void) {
+        guard capturesDownloadedCheatFile, Self.shouldCapturePS2Download(navigationResponse) else {
+            decisionHandler(.allow)
+            return
+        }
+        decisionHandler(.download)
+    }
+    
+    func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) {
+        guard capturesDownloadedCheatFile else { return }
+        download.delegate = self
+    }
+    
+    func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
+        guard capturesDownloadedCheatFile else { return }
+        download.delegate = self
     }
     
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
@@ -512,10 +542,157 @@ extension GamehackingView: WKNavigationDelegate {
 
 extension GamehackingView: WKUIDelegate {
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+        if capturesDownloadedCheatFile,
+           let url = navigationAction.request.url,
+           url.path.contains("sub.exportCodes.php") {
+            webView.load(navigationAction.request)
+            return nil
+        }
         if let url = navigationAction.request.url {
             UIApplication.shared.open(url)
         }
         return nil
+    }
+}
+
+extension GamehackingView: WKDownloadDelegate {
+    func download(_ download: WKDownload, decideDestinationUsing response: URLResponse, suggestedFilename: String, completionHandler: @escaping (URL?) -> Void) {
+        let filename = Self.resolvedDownloadFilename(response: response, suggestedFilename: suggestedFilename)
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("ps2-cheat-\(UUID().uuidString)", isDirectory: true)
+        let destination = folder.appendingPathComponent(filename)
+        do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        } catch {
+            completionHandler(nil)
+            return
+        }
+        ps2DownloadDestination = destination
+        ps2DownloadFilename = filename
+        completionHandler(destination)
+    }
+    
+    func downloadDidFinish(_ download: WKDownload) {
+        UIView.hideLoading()
+        guard let destination = ps2DownloadDestination else { return }
+        let filename = ps2DownloadFilename ?? destination.lastPathComponent
+        ps2DownloadDestination = nil
+        ps2DownloadFilename = nil
+        importDownloadedCheat(at: destination, filename: filename)
+    }
+    
+    func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) {
+        UIView.hideLoading()
+        if let destination = ps2DownloadDestination {
+            try? FileManager.default.removeItem(at: destination.deletingLastPathComponent())
+        }
+        ps2DownloadDestination = nil
+        ps2DownloadFilename = nil
+        let code = (error as NSError).code
+        if code == NSURLErrorCancelled {
+            return
+        }
+        UIView.makeToast(message: R.string.localizable.cheatImportFailed())
+    }
+    
+    /// A non-HTML response from the export endpoint is the file the Download button produced.
+    private static func shouldCapturePS2Download(_ navigationResponse: WKNavigationResponse) -> Bool {
+        let response = navigationResponse.response
+        guard response.url?.host?.contains("gamehacking.org") == true,
+              response.url?.path.contains("sub.exportCodes.php") == true else {
+            return false
+        }
+        let mime = response.mimeType?.lowercased() ?? ""
+        return !mime.contains("html")
+    }
+    
+    private static func resolvedDownloadFilename(response: URLResponse, suggestedFilename: String) -> String {
+        var name = ""
+        if let http = response as? HTTPURLResponse,
+           let header = http.value(forHTTPHeaderField: "Content-Disposition"),
+           let attachment = attachmentFilename(in: header) {
+            name = attachment
+        }
+        if name.isEmpty {
+            name = suggestedFilename
+        }
+        if name.isEmpty {
+            name = response.suggestedFilename ?? "download"
+        }
+        name = (name as NSString).lastPathComponent
+        return name.isEmpty ? "download" : name
+    }
+    
+    private static func attachmentFilename(in header: String) -> String? {
+        var encoded: String?
+        var plain: String?
+        for part in header.split(separator: ";") {
+            let item = part.trimmingCharacters(in: .whitespaces)
+            let lower = item.lowercased()
+            if lower.hasPrefix("filename*=") {
+                var value = String(item.dropFirst("filename*=".count)).trimmingCharacters(in: CharacterSet(charactersIn: "\""))
+                if let separator = value.range(of: "''") {
+                    value = String(value[separator.upperBound...])
+                }
+                encoded = value.removingPercentEncoding ?? value
+            } else if lower.hasPrefix("filename=") {
+                var value = String(item.dropFirst("filename=".count)).trimmingCharacters(in: .whitespaces)
+                if value.hasPrefix("\""), value.hasSuffix("\""), value.count >= 2 {
+                    value = String(value.dropFirst().dropLast())
+                }
+                plain = value
+            }
+        }
+        let name = (encoded ?? plain)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        return (name?.isEmpty == false) ? name : nil
+    }
+    
+    private func importDownloadedCheat(at url: URL, filename: String) {
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        if game.isPSVCore {
+            guard (filename as NSString).pathExtension.lowercased() == "psv" else {
+                UIView.makeToast(message: R.string.localizable.psvCheatDownloadNotPSV())
+                return
+            }
+            do {
+                _ = try PSVEmulatorBridge.importCheatFile(titleID: game.psvTitleID, from: url)
+                UIView.makeToast(message: R.string.localizable.psvCheatImported())
+                hide()
+            } catch {
+                UIView.makeToast(message: R.string.localizable.cheatImportFailed())
+            }
+            return
+        }
+        guard (filename as NSString).pathExtension.lowercased() == "pnach" else {
+            UIView.makeToast(message: R.string.localizable.ps2CheatDownloadNotPnach())
+            return
+        }
+        let text = (try? String(contentsOf: url, encoding: .utf8))
+            ?? (try? String(contentsOf: url, encoding: .isoLatin1))
+        guard let text else {
+            UIView.makeToast(message: R.string.localizable.cheatImportFailed())
+            return
+        }
+        let existing = Set(game.gameCheats.filter { !$0.isDeleted }.map(\.code))
+        var newCheats: [GameCheat] = []
+        for (index, group) in PS2CheatFile.parse(text).enumerated() {
+            if existing.contains(group.code) || newCheats.contains(where: { $0.code == group.code }) {
+                continue
+            }
+            let cheat = GameCheat()
+            cheat.id += index
+            cheat.name = group.name
+            cheat.code = group.code
+            cheat.type = "pnach"
+            newCheats.append(cheat)
+        }
+        guard !newCheats.isEmpty else {
+            UIView.makeToast(message: R.string.localizable.cheatImportFailed())
+            return
+        }
+        Game.change { _ in
+            game.gameCheats.append(objectsIn: newCheats)
+        }
+        hide()
     }
 }
 

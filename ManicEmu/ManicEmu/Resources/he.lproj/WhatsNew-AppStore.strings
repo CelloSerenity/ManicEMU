@@ -1,0 +1,9 @@
+/* 
+  whatsNew-AppStore.strings
+  ManicEmu
+
+  Created by Daiuno on 2026/9/16.
+  Copyright © 2026 Manic EMU. All rights reserved.
+*/
+
+"WhatsNewDetail" = "- נוספה תמיכה ב-PS2\n  · RetroAchievements\n  · הגדרות ליבה מתקדמות\n  · קודי רמאות מקוונים, רזולוציה ושמירות מיידיות\n\n- נוספה תמיכה ב-PSV\n  · הגדרות ליבה מתקדמות\n  · קודי רמאות מקוונים, טלאים, Mod וגביעים\n\n- שולבה ליבת האמולטור PokeDaisy\n  · ליבה יצירתית וחזקה עם בן לוויה מובנה למשחק\n  · GB, GBC, GBA ו-NDS\n  · סקינים למסך כפול עבור GB, GBC ו-GBA\n\n- נוספה תמיכה ב-watchOS\n  · GB, GBA, GBC, NES, FDS, SNES, SG-1000, GG, MS, MD ו-NGP/NGPC\n  · סנכרון שמירת משחק\n  · צילומי מסך, האצה, שמירות מיידיות ועוצמת שמע\n  · נהלו משחקי watchOS בכל עת מתוך Manic EMU ב-iOS\n\n- נוספה תמיכה ב-tvOS\n  · כמעט אותה חוויה כמו Manic EMU ב-iOS\n  · אותן פלטפורמות כמו ב-iOS, מלבד ליבות WebKit כגון J2ME ו-Flash\n  · שני מצבי ספריית משחקים\n  · מצב העברה משתמש ב-iPhone או ב-iPad שלך כאחסון חיצוני: הנתונים נקראים מהמכשיר ונכתבים חזרה ל-iOS בזמן אמת\n  · מצב מקומי שומר את הנתונים ב-Apple TV ויכול לסנכרן עם iOS דרך iCloud\n  · ניווט בכל האפליקציה עם Siri Remote ובקרים חיצוניים\n  · קיצורי Top Shelf להיסטוריה ולספריית המשחקים\n  · השתמשו במשטח המגע של אפליקציית Remote ב-iOS כמצביע ב-3DS, NDS, Wii, PokeDaisy, DOS ו-Symbian\n  · החזיקו את Select במשחק כדי להיכנס למצב מצביע והקישו על המסך\n\n- סנכרון iCloud משופר\n  · הסנכרון עם tvOS עובד כעת כראוי\n  · הקבצים משתמשים כעת ב-CloudKit במקום iCloud Drive. לאחר העדכון הם לא מופיעים עוד באפליקציית קבצים. פתחו את Manic EMU > הגדרות > סנכרון iCloud > iCloud Files\n\n- ניווט משופר עם בקרים חיצוניים\n\n- התאמת עטיפות מדויקת ומהירה יותר\n\n- ליבת BlastEm עבור MD, 32X, MCD, MS, GG ו-SG-1000\n\n- ליבת Bismuth עבור NES\n\n- RomM תומך במחשבים מארחים ב-Tailscale\n\n- RetroAchievements כולל כעת צלילים מובנים, ואפשר להעלות צלילים משלכם\n\n- תיקוני באגים";

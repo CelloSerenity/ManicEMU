@@ -26,7 +26,7 @@ class SkinPreviewViewController: BaseViewController {
         return view
     }()
 
-    init(skin: ControllerSkin, traits: ControllerSkin.Traits) {
+    init(skin: ControllerSkin, traits: ControllerSkin.Traits, window: UIWindow) {
         self.skin = skin
         self.traits = traits
         super.init(fullScreen: true)
@@ -36,17 +36,20 @@ class SkinPreviewViewController: BaseViewController {
         view.addSubview(controlView)
         
         var needToRotate = false
-        if traits.orientation == .portrait && (UIDevice.currentOrientation == .landscapeLeft || UIDevice.currentOrientation == .landscapeRight) {
-            needToRotate = true
-        } else if traits.orientation == .landscape && (UIDevice.currentOrientation == .portrait || UIDevice.currentOrientation == .portraitUpsideDown) {
-            needToRotate = true
+        
+        if UIDevice.isPhone || UIDevice.isFullScreenIPad(window: window) {
+            if traits.orientation == .portrait && window.size.IsRelativelyWideRectangle {
+                needToRotate = true
+            } else if traits.orientation == .landscape && !window.size.IsRelativelyWideRectangle {
+                needToRotate = true
+            }
         }
         
         if needToRotate {
             controlView.snp.makeConstraints { make in
                 make.center.equalToSuperview()
                 if let aspectRatio = skin.aspectRatio(for: traits) {
-                    let frame = AVMakeRect(aspectRatio: aspectRatio, insideRect: CGRect(origin: .zero, size: CGSize(width: R.Size.WindowHeight, height: R.Size.WindowWidth)))
+                    let frame = AVMakeRect(aspectRatio: aspectRatio, insideRect: CGRect(origin: .zero, size: R.Size.ApplicationWindowSize.swapSide))
                     make.size.equalTo(frame.size)
                 }
             }
@@ -55,7 +58,7 @@ class SkinPreviewViewController: BaseViewController {
             controlView.snp.makeConstraints { make in
                 make.center.equalToSuperview()
                 if let aspectRatio = skin.aspectRatio(for: traits) {
-                    let frame = AVMakeRect(aspectRatio: aspectRatio, insideRect: CGRect(origin: .zero, size: R.Size.WindowSize))
+                    let frame = AVMakeRect(aspectRatio: aspectRatio, insideRect: CGRect(origin: .zero, size: R.Size.ApplicationWindowSize))
                     make.size.equalTo(frame.size)
                 }
             }
@@ -66,8 +69,17 @@ class SkinPreviewViewController: BaseViewController {
             self?.dismiss(animated: true)
         }
         closeButtonView.snp.makeConstraints { make in
-            make.top.equalToSuperview().offset(R.Size.SafeArea.top == 0 ? 20 : R.Size.SafeArea.top)
-            make.trailing.equalToSuperview().offset(-R.Size.ContentSpaceLarge)
+            if UIDevice.isPhoneDuoOuter {
+                if let cameraArea = DuoLayoutKit.sideStrip()?.cameraArea() {
+                    make.top.equalToSuperview().offset((cameraArea.height - R.Size.ContentSpaceExtraSmall)/2)
+                } else {
+                    make.top.equalToSuperview().offset(R.Size.iPhoneDuoOuterCameraEdge)
+                }
+                make.trailing.equalToSuperview().offset(-(UIDevice.isPortrait ? R.Size.iPhoneDuoSafeAreaSize : R.Size.iPhoneDuoOuterCameraEdge))
+            } else {
+                make.top.equalToSuperview().offset(UIDevice.isPhoneDuoSplitView ? R.Size.ContentSpaceLarge : R.Size.ContentInsetTop(window: hostingWindow))
+                make.trailing.equalToSuperview().offset(-R.Size.ContentSpaceLarge)
+            }
         }
     }
 
@@ -103,6 +115,14 @@ class SkinPreviewViewController: BaseViewController {
         super.viewWillDisappear(animated)
         AppDelegate.orientation = R.Config.DefaultOrientation
     }
+#if !os(tvOS)
+    override var prefersStatusBarHidden: Bool {
+        if UIDevice.isPhoneDuo {
+            return true
+        }
+        return super.prefersStatusBarHidden
+    }
+#endif
 }
 
 extension SkinPreviewViewController: GameControllerReceiver {

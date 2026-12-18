@@ -6,7 +6,9 @@
 //  Copyright © 2025 Manic EMU. All rights reserved.
 //
 // SPDX-License-Identifier: AGPL-3.0-or-later
+#if os(iOS)
 import HXPhotoPicker
+#endif
 import UniformTypeIdentifiers
 import Kingfisher
 
@@ -22,6 +24,7 @@ struct ImageFetcher {
         case delete
     }
     
+    #if !os(tvOS)
     private static func defaultEditorConfiguration() -> EditorConfiguration {
         var editConfig = EditorConfiguration()
         editConfig.buttonType = .top
@@ -36,8 +39,11 @@ struct ImageFetcher {
         return editConfig
     }
     
-    static func capture(preferenceSize: CGSize? = .init(R.Size.GameCoverMaxSize), isOpenEditor: Bool = true, completion: @escaping (_ image: UIImage?)->Void) {
-        //拍摄
+    static func capture(preferenceSize: CGSize? = .init(R.Size.GameCoverMaxSize),
+                        isOpenEditor: Bool = true,
+                        in scene: UIWindowScene?,
+                        completion: @escaping (_ image: UIImage?)->Void) {
+        // Camera capture
         PermissionKit.requestCamera {
             var config = CameraConfiguration()
             if isOpenEditor {
@@ -45,7 +51,7 @@ struct ImageFetcher {
             } else {
                 config.allowsEditing = false
             }
-            let vc = Photo.capture(config, type: .photo, sender: topViewController()) { result, _, _ in
+            let vc = Photo.capture(config, type: .photo, sender: topViewController(in: scene)) { result, _, _ in
                 if case .image(let image) = result {
                     if let preferenceSize {
                         completion(image.scaled(toSize: preferenceSize))
@@ -61,7 +67,10 @@ struct ImageFetcher {
         }
     }
     
-    static func pick(preferenceSize: CGSize? = .init(R.Size.GameCoverMaxSize), isOpenEditor: Bool = true, completion: @escaping (_ image: UIImage?)->Void) {
+    static func pick(preferenceSize: CGSize? = .init(R.Size.GameCoverMaxSize),
+                     isOpenEditor: Bool = true,
+                     in scene: UIWindowScene?,
+                     completion: @escaping (_ image: UIImage?)->Void) {
         PermissionKit.requestPhoto {
             var config = PickerConfiguration.default
             config.navigationBackgroundColor = R.Color.BackgroundSecondary.forceStyle(.dark)
@@ -70,7 +79,7 @@ struct ImageFetcher {
             config.selectOptions = [.livePhoto, .photo]
             config.photoSelectionTapAction = isOpenEditor ? .openEditor : .quickSelect
             config.editor = defaultEditorConfiguration()
-            let vc = Photo.picker(config, sender: topViewController()) { result, _ in
+            let vc = Photo.picker(config, sender: topViewController(in: scene)) { result, _ in
                 result.getImage(compressionScale: 1) { image in
                     if let image = image.first {
                         if let preferenceSize {
@@ -88,30 +97,19 @@ struct ImageFetcher {
         }
     }
     
-    static func file(preferenceSize: CGSize? = .init(R.Size.GameCoverMaxSize), isOpenEditor: Bool = true, completion: @escaping (_ image: UIImage?)->Void) {
-        ImageFileFetcher.shared.file(preferenceSize: preferenceSize, completion: { image in
-            if let image {
-                if isOpenEditor {
-                    edit(image: image, preferenceSize: preferenceSize, completion: completion)
-                } else {
-                    completion(image)
-                }
-            } else {
-                completion(nil)
-            }
-        })
-    }
-    
-    static func edit(image: UIImage, preferenceSize: CGSize? = .init(R.Size.GameCoverMaxSize), completion: @escaping (_ image: UIImage?)->Void) {
+    static func edit(image: UIImage,
+                     preferenceSize: CGSize? = .init(R.Size.GameCoverMaxSize),
+                     in scene: UIWindowScene?,
+                     completion: @escaping (_ image: UIImage?)->Void) {
         var config = defaultEditorConfiguration()
-        // 由我们在 dismiss 完成后再回调，避免调用方立刻关掉 presenting 的 SheetWindow，导致系统旋转卡住。
+        // Call back after our own dismiss; closing the presenting SheetWindow earlier stalls rotation.
         config.isAutoBack = false
         config.shouldAutorotate = true
         config.supportedInterfaceOrientations = R.Config.DefaultOrientation
         
         let vc = Photo.edit(asset: .init(type: .image(image)),
                             config: config,
-                            sender: topViewController(),
+                            sender: topViewController(in: scene),
                             finished: { asset, editor in
             var result = image
             if let url = asset.result?.url, let newImage = try? UIImage(url: url) {
@@ -136,9 +134,74 @@ struct ImageFetcher {
     private static func restoreInterfaceOrientation() {
         AppDelegate.orientation = R.Config.DefaultOrientation
     }
+    #endif
+    
+    #if os(tvOS)
+    /// `UTType.image` declares no filename extensions, so the tvOS importer would accept every file.
+    private static let imageFileTypes: [UTType] = [
+        .jpeg, .png, .gif, .heic, .heif, .webP, .tiff, .bmp, .ico
+    ]
+    #endif
+    
+    static func file(preferenceSize: CGSize? = .init(R.Size.GameCoverMaxSize),
+                     isOpenEditor: Bool = true,
+                     in scene: UIWindowScene?,
+                     completion: @escaping (_ image: UIImage?)->Void) {
+        #if os(tvOS)
+        // No document picker or image editor on Apple TV, so isOpenEditor is ignored.
+        TVFilesImporter.present(supportedTypes: imageFileTypes,
+                                allowsMultipleSelection: false,
+                                in: scene,
+                                completion: { urls in
+            completion(loadedImage(at: urls.first, preferenceSize: preferenceSize))
+        }, cancel: {
+            completion(nil)
+        })
+        #else
+        ImageFileFetcher.shared.file(preferenceSize: preferenceSize, in: scene, completion: { image in
+            if let image {
+                if isOpenEditor {
+                    edit(image: image,
+                         preferenceSize: preferenceSize,
+                         in: scene,
+                         completion: completion)
+                } else {
+                    completion(image)
+                }
+            } else {
+                completion(nil)
+            }
+        })
+        #endif
+    }
+    
+    #if os(tvOS)
+    /// Reads a copied import into memory, then drops the workspace file.
+    private static func loadedImage(at url: URL?, preferenceSize: CGSize?) -> UIImage? {
+        guard let url else { return nil }
+        defer { try? FileManager.default.removeItem(at: url) }
+        guard let data = try? Data(contentsOf: url), let image = UIImage(data: data) else {
+            return nil
+        }
+        guard let preferenceSize else { return image }
+        return image.scaled(toSize: preferenceSize)
+    }
+    #endif
     
     static func showCommonFetcher(sources: [Source],
+                                  in scene: UIWindowScene?,
                                   completion: ((UIImage?, Source) -> Void)? = nil ) {
+        #if os(tvOS)
+        // No camera, photo library, or image editor on Apple TV. Files come in through TVFilesImporter.
+        let sources = sources.filter {
+            switch $0 {
+            case .capture, .library, .editImage, .editImageUrl:
+                return false
+            default:
+                return true
+            }
+        }
+        #endif
         guard sources.count > 0 else { return }
         
         let cells = sources.map({
@@ -175,17 +238,24 @@ struct ImageFetcher {
             guard let index else { return }
             switch sources[index] {
             case .capture:
-                ImageFetcher.capture(completion: {
+#if !os(tvOS)
+                ImageFetcher.capture(in: scene, completion: {
                     completion?($0, .capture)
                 })
+#endif
+                break
             case .library:
-                ImageFetcher.pick(completion: {
+#if !os(tvOS)
+                ImageFetcher.pick(in: scene, completion: {
                     completion?($0, .library)
                 })
+#endif
+                break
             case .file:
-                ImageFetcher.file(completion: {
+                ImageFetcher.file(in: scene, completion: {
                     completion?($0, .file)
                 })
+                break
             case .libretro(let game):
                 LibretroCoverSearchView.show(parameters: game)?.didSelectIamge = {
                     completion?($0, .libretro(game))
@@ -217,15 +287,19 @@ struct ImageFetcher {
                     })
                 }
             case .editImage(let image):
-                ImageFetcher.edit(image: image, completion: {
+#if !os(tvOS)
+                ImageFetcher.edit(image: image, in: scene, completion: {
                     completion?($0, .editImage(image))
                 })
+#endif
             case .editImageUrl(let url):
+#if !os(tvOS)
+                let s = scene
                 KingfisherManager.shared.retrieveImage(with: url) { result in
                     switch result {
                     case .success(let imageResult):
                         Task { @MainActor in
-                            ImageFetcher.edit(image: imageResult.image, completion: {
+                            ImageFetcher.edit(image: imageResult.image, in: s, completion: {
                                 completion?($0, .editImageUrl(url))
                             })
                         }
@@ -235,6 +309,8 @@ struct ImageFetcher {
                         }
                     }
                 }
+#endif
+                break
             case .delete:
                 completion?(nil, .delete)
             }
@@ -242,19 +318,22 @@ struct ImageFetcher {
     }
 }
 
+#if !os(tvOS)
 fileprivate class ImageFileFetcher: NSObject {
     static let shared = ImageFileFetcher()
     private var preferenceSize: CGSize? = nil
     private var completion: ((_ image: UIImage?)->Void)? = nil
     
-    func file(preferenceSize: CGSize? = .init(R.Size.GameCoverMaxSize), completion: @escaping (_ image: UIImage?)->Void) {
+    func file(preferenceSize: CGSize? = .init(R.Size.GameCoverMaxSize),
+              in scene: UIWindowScene?,
+              completion: @escaping (_ image: UIImage?)->Void) {
         self.preferenceSize = preferenceSize
         self.completion = completion
         let documentPickerViewController = UIDocumentPickerViewController(forOpeningContentTypes: [UTType.image], asCopy: true)
         documentPickerViewController.delegate = self
         documentPickerViewController.overrideUserInterfaceStyle = UIDevice.isDarkMode ? .dark : .light
         documentPickerViewController.allowsMultipleSelection = false
-        topViewController()?.present(documentPickerViewController, animated: true)
+        topViewController(in: scene)?.present(documentPickerViewController, animated: true)
     }
 }
 
@@ -272,3 +351,4 @@ extension ImageFileFetcher: UIDocumentPickerDelegate {
         completion = nil
     }
 }
+#endif

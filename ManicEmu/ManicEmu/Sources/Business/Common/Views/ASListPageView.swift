@@ -120,9 +120,6 @@ class ASListPageView: BaseView {
             updateIndexView()
         }
     }
-    var contentsBottomInset: CGFloat {
-        listInsets.bottom + pageInsets.bottom + (enableSafeAreaBottomInsets ? R.Size.SafeArea.bottom : 0)
-    }
     
     //MARK: - Subviews
     private var navigationView: ASNavigationView? = nil
@@ -147,6 +144,9 @@ class ASListPageView: BaseView {
         view.delegate = self
         view.contentInset = listInsets
         view.isFocusable = true
+        if UIDevice.isPhoneDuo {
+            view.insetsLayoutMarginsFromSafeArea = false
+        }
         return view
     }()
     private var toolView: ASListToolView? = nil
@@ -195,22 +195,42 @@ class ASListPageView: BaseView {
         self.listPage = listPage
         if listPage.sections.count == 0 {
             //Prevent constraint errors
-            super.init(frame: .init(origin: .zero, size: R.Size.WindowSize))
+            super.init(frame: .init(origin: .zero, size: R.Size.ApplicationWindowSize))
         } else {
             super.init(frame: .zero)
         }
-        updateViews()
     }
     
     required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
     }
+    
+    private var hasInit = false
+    
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        guard !hasInit else { return }
+        updateViews()
+        hasInit = true
+    }
 }
 
 //MARK: - UI-related Functions
 extension ASListPageView {
+    /// Text width used by both supplementary items and decoration insets.
+    /// Falls back when the collection view has not received a real bounds yet.
+    private func supplementaryTextWidth(in env: NSCollectionLayoutEnvironment) -> CGFloat {
+        let containerWidth = env.container.effectiveContentSize.width
+        let fallbackWidth = max(collectionView.bounds.width, bounds.width)
+        let width = containerWidth > 1 ? containerWidth : fallbackWidth
+        let resolved = width > 1 ? width : (hostingWindow?.width ?? R.Size.ApplicationWindowSize.width)
+        return max(resolved - Self.sectionHorizontalInsets * 2 - Self.supplementaryHorizontalInsets * 2, 1)
+    }
+    
     private func createLayout() -> UICollectionViewLayout {
-        let layout = UICollectionViewCompositionalLayout { [weak self] sectionIndex, env in
+        let configuration = UICollectionViewCompositionalLayoutConfiguration()
+        configuration.contentInsetsReference = UIDevice.isPhoneDuo ? .none : .safeArea
+        let layout = UICollectionViewCompositionalLayout(sectionProvider: { [weak self] sectionIndex, env in
             guard let self else { return nil }
             
             //sectionData
@@ -239,6 +259,7 @@ extension ASListPageView {
             
             //section
             let section = NSCollectionLayoutSection(group: group)
+            let supplementaryTextWidth = self.supplementaryTextWidth(in: env)
             
             //gen header or footer
             func generateSupplementaryItem(supplementary: ASListPage.Supplementary, isHeader: Bool) -> NSCollectionLayoutBoundarySupplementaryItem {
@@ -246,7 +267,12 @@ extension ASListPageView {
                 var pinToVisibleBounds = false
                 switch supplementary {
                 case .texts(_, let pin):
-                    heightDimension = .estimated(R.Size.SupplementaryItemHeight)
+                    // Absolute height must match decoration insets; estimated 44pt leaves a large
+                    // gap until the footer is self-sized after scrolling.
+                    let height = ASListSupplementaryView.calculateHeight(
+                        width: supplementaryTextWidth,
+                        supplementary: supplementary)
+                    heightDimension = .absolute(height)
                     pinToVisibleBounds = pin
                 case .buttons(_, let pin):
                     heightDimension = .absolute(R.Size.SupplementaryItemHeight)
@@ -299,12 +325,11 @@ extension ASListPageView {
                     
                 }
                 
-                let calculateWidth = env.container.effectiveContentSize.width - Self.sectionHorizontalInsets*2 - Self.supplementaryHorizontalInsets*2
+                let calculateWidth = supplementaryTextWidth
                 
                 var insetsTop = 0.0
                 if let header = sectionData.header {
                     insetsTop = ASListSupplementaryView.calculateHeight(width: calculateWidth, supplementary: header)
-                    insetsTop = max(insetsTop, R.Size.SupplementaryItemHeight)
                 }
                 
                 var insetsBottom = 0.0
@@ -313,25 +338,28 @@ extension ASListPageView {
                 }
                 
                 var top = hasHeader ? insetsTop : Self.sectionTopInsetsWithoutHeader
+#if !os(tvOS)
                 top += self.gapPreviewExtraTopInset(for: sectionIndex)
+#endif
                 
                 decorationItem.contentInsets = NSDirectionalEdgeInsets(top: top,
-                                                                       leading: Self.sectionHorizontalInsets,
+                                                                       leading: Self.sectionHorizontalInsets + self.listInsets.left,
                                                                        bottom: hasFooter ? insetsBottom + Self.sectionBottomInsetsWithFooter : 0,
-                                                                       trailing: Self.sectionHorizontalInsets)
+                                                                       trailing: Self.sectionHorizontalInsets + self.listInsets.right)
                 section.decorationItems = [decorationItem]
             }
             
             //contentInsets
             var topInset = hasHeader ? 0 : Self.sectionTopInsetsWithoutHeader
+#if !os(tvOS)
             topInset += self.gapPreviewExtraTopInset(for: sectionIndex)
+#endif
             section.contentInsets = NSDirectionalEdgeInsets(top: topInset,
-                                                            leading: Self.sectionHorizontalInsets,
+                                                            leading: Self.sectionHorizontalInsets + self.listInsets.left,
                                                             bottom: hasFooter ? Self.sectionBottomInsetsWithFooter : 0,
-                                                            trailing: Self.sectionHorizontalInsets)
-            
+                                                            trailing: Self.sectionHorizontalInsets + self.listInsets.right)
             return section
-        }
+        }, configuration: configuration)
         
         layout.register(ASListDecorationPrimaryView.self,
                         forDecorationViewOfKind: String(describing: ASListDecorationPrimaryView.self))
@@ -462,7 +490,20 @@ extension ASListPageView {
         collectionEqualToTopViewBottom = nil
         
         if collectionView.superview == nil {
-            addSubview(collectionView)
+            // Tool and bottom may already be inserted, for example when safe-area
+            // insets are applied before the page is in a window. addSubview would
+            // place the list above them and take their taps.
+            let chrome = [toolView, bottomButton].compactMap { view -> UIView? in
+                guard let view, view.superview === self else { return nil }
+                return view
+            }
+            if let lowest = chrome.min(by: {
+                (subviews.firstIndex(of: $0) ?? 0) < (subviews.firstIndex(of: $1) ?? 0)
+            }) {
+                insertSubview(collectionView, belowSubview: lowest)
+            } else {
+                addSubview(collectionView)
+            }
         }
         collectionView.snp.remakeConstraints { make in
             make.leading.equalTo(enableSafeAreaLeftInsets ? safeAreaLayoutGuide : self).inset(listPage.pageInsets.left)
@@ -505,10 +546,7 @@ extension ASListPageView {
         }
         
         if enableSafeAreaBottomInsets {
-            contentInset.bottom += R.Size.SafeArea.bottom
-            if UIDevice.isSmallScreenPhone {
-                contentInset.bottom += R.Size.ContentInsetBottom
-            }
+            contentInset.bottom += R.Size.ContentInsetBottom(window: hostingWindow)
         }
         
         collectionView.contentInset = contentInset
@@ -534,7 +572,7 @@ extension ASListPageView {
             if listPage.bottom != nil, let bottomButton, bottomButton.superview != nil {
                 make.bottom.equalTo(bottomButton.snp.top).offset(-R.Size.ContentSpaceMedium)
             } else {
-                make.bottom.equalToSuperview().inset(contentsBottomInset)
+                make.bottom.equalToSuperview().inset(contentsBottomInset(safeAreaBottom: self.hostingWindow?.safeAreaInsets.bottom ?? 0))
             }
             make.height.equalTo(Self.toolViewHeight)
         }
@@ -571,11 +609,10 @@ extension ASListPageView {
         let view = ensureBottomButton(with: bottom)
         if view.superview == nil {
             addSubview(view)
-            
         }
         
         view.snp.remakeConstraints { make in
-            if UIDevice.isPad || (UIDevice.isPhone && UIDevice.isLandscape) {
+            if UIDevice.isPad || UIDevice.isTV || (UIDevice.isPhone && self.preferredLayoutStyle == .landscape) {
                 make.width.equalTo(R.Size.ButtonMaxWidth)
                 make.centerX.equalToSuperview()
             } else {
@@ -584,7 +621,7 @@ extension ASListPageView {
                 make.leading.equalTo(enableSafeAreaLeftInsets ? safeAreaLayoutGuide : self).inset(leadingInset)
                 make.trailing.equalTo(enableSafeAreaRightInsets ? safeAreaLayoutGuide : self).inset(trailingInset)
             }
-            make.bottom.equalToSuperview().inset(contentsBottomInset)
+            make.bottom.equalToSuperview().inset(contentsBottomInset(safeAreaBottom: self.hostingWindow?.safeAreaInsets.bottom ?? 0))
             make.height.equalTo(Self.bottomButtonHeight)
         }
         
@@ -605,7 +642,7 @@ extension ASListPageView {
             return bottomButton
         }
         let view = ASButtonView(bottom)
-        view.enableFocusEffects = false
+        view.focusEffectStyle = .roundCorner
         bottomButton = view
         return view
     }
@@ -661,7 +698,8 @@ extension ASListPageView {
     }
     
     static func calculateMinHeight(listPage: ASListPage,
-                                   containerWidth: CGFloat = R.Size.WindowSize.width) -> CGFloat {
+                                   containerWindow: UIWindow?,
+                                   containerWidth: CGFloat = R.Size.ApplicationWindowSize.width) -> CGFloat {
         
         var height = 0.0
         
@@ -694,10 +732,11 @@ extension ASListPageView {
                 }
             }
             
-            if fixContainerWidth == 0 && (section.header != nil || section.footer != nil) {
-                let countHorizontalSafeArea = containerWidth >= R.Size.WindowWidth - R.Size.SafeArea.horizontal
-                let leftSafeArea = (countHorizontalSafeArea && listPage.enableSafeAreaLeftInsets) ? R.Size.SafeArea.left : 0
-                let rightSafeArea = (countHorizontalSafeArea && listPage.enableSafeAreaRightInsets) ? R.Size.SafeArea.right : 0
+            if fixContainerWidth == 0 && (section.header != nil || section.footer != nil),
+                let window = containerWindow {
+                let countHorizontalSafeArea = containerWidth >= window.width - window.safeAreaInsets.horizontal
+                let leftSafeArea = (countHorizontalSafeArea && listPage.enableSafeAreaLeftInsets) ? window.safeAreaInsets.left : 0
+                let rightSafeArea = (countHorizontalSafeArea && listPage.enableSafeAreaRightInsets) ? window.safeAreaInsets.right : 0
                 fixContainerWidth = containerWidth -
                 //This part isn’t quite right—if the header or footer has line breaks, the calculation might be off.
                 leftSafeArea -
@@ -728,15 +767,14 @@ extension ASListPageView {
         
         height += listPage.listInsets.bottom
         
-        if height >= R.Size.WindowHeight - R.Size.SafeArea.vertical, listPage.enableSafeAreaTopInsets {
-            height += R.Size.SafeArea.top
+        if let window = containerWindow,
+            height >= window.height - window.safeAreaInsets.vertical,
+            listPage.enableSafeAreaTopInsets {
+            height += window.safeAreaInsets.top
         }
         
         if listPage.enableSafeAreaBottomInsets {
-            height += R.Size.SafeArea.bottom
-            if UIDevice.isSmallScreenPhone {
-                height += R.Size.ContentInsetBottom
-            }
+            height += R.Size.ContentInsetBottom(window: containerWindow)
         }
         
         return height
@@ -780,7 +818,16 @@ extension ASListPageView {
             inputCell.setData(input: input)
             if didActionOccurred != nil {
                 inputCell.setActionCallback { [weak self] inputActionType in
-                    self?.didActionOccurred?(.inputItem(indexPath: indexPath, action: inputActionType))
+                    guard let self else { return }
+                    switch inputActionType {
+                    case .textChange(let text):
+                        self.storeInputText(text ?? "", at: indexPath)
+                    case .tapClear:
+                        self.storeInputText("", at: indexPath)
+                    case .tapReturn:
+                        break
+                    }
+                    self.didActionOccurred?(.inputItem(indexPath: indexPath, action: inputActionType))
                 }
             } else {
                 inputCell.setActionCallback(nil)
@@ -791,11 +838,21 @@ extension ASListPageView {
             customCell.setData(customView: view)
         }
     }
+
+    /// Input cells are reused while scrolling, so typed text has to live in the data source.
+    private func storeInputText(_ text: String, at indexPath: IndexPath) {
+        guard indexPath.section < listPage.sections.count,
+              indexPath.row < listPage.sections[indexPath.section].cells.count,
+              var input = listPage.sections[indexPath.section].cells[indexPath.row].inputValue else { return }
+        input.textAttributes.text = text
+        listPage.sections[indexPath.section].cells[indexPath.row] = .input(input)
+    }
     
     func updateSectionData(_ sectionData: ASListPage.Section, section: Int, reloadView: Bool = true) {
         guard section < listPage.sections.count else { return }
         
-        let oldCellCount = listPage.sections[section].cells.count
+        let oldSection = listPage.sections[section]
+        let oldCellCount = oldSection.cells.count
         listPage.sections[section] = sectionData
         
         guard reloadView else { return }
@@ -808,6 +865,10 @@ extension ASListPageView {
         }
         
         reconfigureVisibleCells(in: section)
+        
+        if oldSection.itemLayout != sectionData.itemLayout {
+            collectionView.collectionViewLayout.invalidateLayout()
+        }
     }
     
     private func reconfigureVisibleCells(in section: Int) {
@@ -851,6 +912,10 @@ extension ASListPageView {
             collectionView.deleteSections(IndexSet(availableSections))
         }
         indexView?.reloadData()
+    }
+    
+    func contentsBottomInset(safeAreaBottom: CGFloat) -> CGFloat {
+        listInsets.bottom + pageInsets.bottom + (enableSafeAreaBottomInsets ? safeAreaBottom : 0)
     }
 }
 
@@ -1206,7 +1271,7 @@ extension ASListPageView: SectionIndexViewDataSource, SectionIndexViewDelegate {
 }
 
 //MARK: - Reorder-related Functions
-extension ASListPageView: UICollectionViewDragDelegate, UICollectionViewDropDelegate {
+extension ASListPageView {
     enum ReorderScope {
         case item
         case section
@@ -1230,9 +1295,11 @@ extension ASListPageView: UICollectionViewDragDelegate, UICollectionViewDropDele
                        sectionReorderDidUpdate: ((SectionReorderIntent) -> Bool)? = nil,
                        sectionDidReorder: ((SectionReorderIntent) -> Void)? = nil) {
         if enable {
+            #if !os(tvOS)
             collectionView.dragInteractionEnabled = true
             collectionView.dragDelegate = self
             collectionView.dropDelegate = self
+            #endif
             reorderScope = scope
             self.keepSupplementaryPlace = keepSupplementaryPlace
             self.beginReorder = beginReorder
@@ -1241,9 +1308,11 @@ extension ASListPageView: UICollectionViewDragDelegate, UICollectionViewDropDele
             self.sectionReorderDidUpdate = sectionReorderDidUpdate
             self.sectionDidReorder = sectionDidReorder
         } else {
+            #if !os(tvOS)
             collectionView.dragInteractionEnabled = false
             collectionView.dragDelegate = nil
             collectionView.dropDelegate = nil
+            #endif
             reorderScope = .item
             self.keepSupplementaryPlace = false
             self.beginReorder = nil
@@ -1252,10 +1321,15 @@ extension ASListPageView: UICollectionViewDragDelegate, UICollectionViewDropDele
             self.sectionReorderDidUpdate = nil
             self.sectionDidReorder = nil
             pendingItemIntent = nil
+            #if !os(tvOS)
             resetDragState()
+            #endif
         }
     }
-    
+}
+
+#if !os(tvOS)
+extension ASListPageView: UICollectionViewDragDelegate, UICollectionViewDropDelegate {
     func collectionView(_ collectionView: UICollectionView, dragSessionDidEnd session: UIDragSession) {
         if reorderScope == .section {
             guard !sectionDragDidComplete else {
@@ -1760,6 +1834,7 @@ extension ASListPageView: UICollectionViewDragDelegate, UICollectionViewDropDele
         return section - 1
     }
 }
+#endif
 
 // MARK: - UIGestureRecognizerDelegate
 extension ASListPageView: UIGestureRecognizerDelegate {

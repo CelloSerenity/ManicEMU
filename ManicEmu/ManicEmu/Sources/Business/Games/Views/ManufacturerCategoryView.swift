@@ -17,7 +17,7 @@ class ManufacturerCategoryView: BaseView {
             super.init(frame: frame)
             backgroundColor = .clear
             enablePressEffect = true
-            enableFocusEffects = false
+            focusEffectStyle = .roundCorner
             
             
             addSubview(normalImageView)
@@ -85,6 +85,7 @@ class ManufacturerCategoryView: BaseView {
         view.alwaysBounceVertical = false
         view.allowsSelection = true
         view.allowsMultipleSelection = false
+        view.masksToBounds = false
         return view
     }()
     

@@ -13,11 +13,22 @@ import UniformTypeIdentifiers
 class CheatCodeListView: BaseView {
     private let game: Game
     private let isFBNeoGame: Bool
+    private let isPS2Game: Bool
+    private let isPSVGame: Bool
     private let gameCheats: Results<GameCheat>?
+    private var psvCheats: [PSVCheatItem] = []
     private var fbNeoCheats = [GameCheat]()
     private var datas: [GameCheat] {
         if isFBNeoGame {
             return sortCheats(fbNeoCheats)
+        } else if isPSVGame {
+            return psvCheats.map { item in
+                let cheat = GameCheat()
+                cheat.name = item.name
+                cheat.code = item.key
+                cheat.activate = item.enabled
+                return cheat
+            }
         } else if let gameCheats {
             return sortCheats(Array(gameCheats))
         } else {
@@ -99,13 +110,18 @@ class CheatCodeListView: BaseView {
                 })
             }
             self.gameCheats = nil
+        } else if game.gameType == .psv {
+            self.gameCheats = nil
+            self.psvCheats = PSVEmulatorBridge.cheats(for: game.psvTitleID)
         } else {
             self.gameCheats = game.gameCheats.where({ !$0.isDeleted })
         }
         self.isFBNeoGame = isFBNeo
+        self.isPS2Game = game.isPCSX2Core && !game.isExternalPS2
+        self.isPSVGame = game.gameType == .psv
         super.init(frame: .zero)
         
-        if !isFBNeoGame {
+        if !isFBNeoGame && !isPSVGame {
             gamesCheatsUpdateToken = gameCheats?.observe { [weak self] changes in
                 guard let self = self else { return }
                 switch changes {
@@ -114,6 +130,7 @@ class CheatCodeListView: BaseView {
                         self.updateNavigation()
                         self.updateContents()
                         DolphinCheatINI.sync(game: self.game)
+                        PS2CheatFile.sync(game: self.game)
                     }
                 default:
                     break
@@ -134,6 +151,7 @@ class CheatCodeListView: BaseView {
         }
         listPageView = listView
         DolphinCheatINI.sync(game: game)
+        PS2CheatFile.sync(game: game)
     }
     
     convenience init(game: Game) {
@@ -159,6 +177,10 @@ class CheatCodeListView: BaseView {
                     hide()
                 }
             } else if let index =  navigationValue.tapToolsValue {
+                if isPSVGame {
+                    presentCheatSearch()
+                    return
+                }
                 if datas.count > 0, index == 0 {
                     //edit mode
                     isEditMode = true
@@ -182,14 +204,7 @@ class CheatCodeListView: BaseView {
                         self.updateContents()
                     })
                 } else if (datas.count == 0 && index == 0) || index == 2 {
-                    //search
-                    UIView.makeAlert(title: R.string.localizable.searchCheatCodes(),
-                                     detail: R.string.localizable.jumpThirdPartAlert(),
-                                     cancelTitle: R.string.localizable.gotIt(),
-                                     cancelAction: { [weak self] in
-                        guard let self else { return }
-                        GamehackingView.show(game: self.game)
-                    })
+                    presentCheatSearch()
                     
                 } else if (datas.count == 0 && index == 2) || index == 3 {
                     //more...
@@ -205,10 +220,10 @@ class CheatCodeListView: BaseView {
                     }
                     ChevronSheetView.show(stringOptions: [R.string.localizable.tabbarTitleImport() + " \(cheatFileExtension)"], completion: { [weak self] optionIndex in
                         guard let self, optionIndex != nil else { return }
-                        FilesImporter.shared.presentImportController(supportedTypes: supportFileExtensions) { [weak self] urls in
+                        FilesImporter.shared.presentImportController(supportedTypes: supportFileExtensions, manualHandle: { [weak self] urls in
                             guard let self else { return }
                             self.parseImportCheatFiles(urls: urls)
-                        }
+                        }, in: self.hostingWindowScene)
                     })
                 }
             } else if navigationValue.isTapEdit {
@@ -245,8 +260,7 @@ class CheatCodeListView: BaseView {
                         //delete some
                         deleteSelectedCheats()
                     }
-                } else if index == 1 {
-                    //edit
+                } else if index == 1, !isPS2Game {
                     guard let cheat = selectedDatas.first else { return }
                     AddCheatCodeView.show(game: game, editGameCheat: cheat)
                 }
@@ -265,16 +279,22 @@ class CheatCodeListView: BaseView {
                         //selected save state
                         selectedItems.insert(cheat.id)
                     }
-                } else {
+                } else if !isPS2Game && !isPSVGame {
                     AddCheatCodeView.show(game: game, editGameCheat: cheat)
                 }
             }
         } else  if action.isBottom {
             if !PurchaseManager.isMember, datas.count >= R.Numbers.NonMemberCheatCodeCount {
-                topViewController()?.present(PurchaseViewController(), animated: true)
+                topViewController(in: hostingWindowScene)?.present(PurchaseViewController(), animated: true)
                 return
             }
-            AddCheatCodeView.show(game: game)
+            if isPS2Game {
+                importPS2Cheats()
+            } else if isPSVGame {
+                importPSVCheats()
+            } else {
+                AddCheatCodeView.show(game: game)
+            }
         } else if let index = action.longPressValue?.section {
             guard !isEditMode else { return }
             let cheat = datas[index]
@@ -303,7 +323,7 @@ class CheatCodeListView: BaseView {
     
     private func getToolView() -> ASListPage.Tool? {
         if selectedItems.count > 0 {
-            if selectedItems.count == 1 {
+            if selectedItems.count == 1, !isPS2Game {
                 return ASListPage.Tool.defaultTool(otherIcons: [
                     .symbolImage(R.image.delete_iconSymbols(), colors: [R.Color.Red]),
                     .symbolImage(R.image.edit_iconSymbols())
@@ -323,19 +343,28 @@ class CheatCodeListView: BaseView {
         if isFBNeoGame {
             return .init(icon: .image(R.image.cheatcode_empty_icon()),
                          title: R.string.localizable.fbNeoNoCheats())
-            
+        } else if isPS2Game {
+            return .init(icon: .image(R.image.cheatcode_empty_icon()),
+                         title: R.string.localizable.cheatCodeEmptyTitle(),
+                         detail: R.string.localizable.ps2CheatEmptyDetail(),
+                         layoutInsets: .insets(bottom: R.Size.ContentInsetBottom(window: hostingWindow) + R.Size.ButtonExtraLarge))
+        } else if isPSVGame {
+            return .init(icon: .image(R.image.cheatcode_empty_icon()),
+                         title: R.string.localizable.cheatCodeEmptyTitle(),
+                         detail: R.string.localizable.psvCheatEmptyDetail(),
+                         layoutInsets: .insets(bottom: R.Size.ContentInsetBottom(window: hostingWindow) + R.Size.ButtonExtraLarge))
         } else {
             return .init(icon: .image(R.image.cheatcode_empty_icon()),
                          title: R.string.localizable.cheatCodeEmptyTitle(),
                          detail: R.string.localizable.addCheatCodesDesc(),
-                         layoutInsets: .insets(bottom: R.Size.ContentInsetBottom + R.Size.ButtonExtraLarge))
+                         layoutInsets: .insets(bottom: R.Size.ContentInsetBottom(window: hostingWindow) + R.Size.ButtonExtraLarge))
         }
     }
     
     private func getNavigation() -> ASListPage.Navigation {
         var tools: [ASIcon]
-        if isFBNeoGame {
-            tools = []
+        if isFBNeoGame || isPSVGame {
+            tools = isPSVGame ? [.symbolImage(R.image.searchRegular_iconSymbols())] : []
         } else if datas.count == 0 {
             tools = [.symbolImage(R.image.searchRegular_iconSymbols())]
         } else {
@@ -350,7 +379,7 @@ class CheatCodeListView: BaseView {
         let navigation = ASListPage.Navigation.defaultNavigation(title: R.string.localizable.gamesCheatCode(),
                                                                  titleIcon: .symbolImage(R.image.cheat_iconSymbols()),
                                                                  tools: tools,
-                                                                 edit: isFBNeoGame ? nil : R.string.localizable.selectAll())
+                                                                 edit: (isFBNeoGame || isPSVGame) ? nil : R.string.localizable.selectAll())
         return navigation
     }
     
@@ -364,7 +393,7 @@ class CheatCodeListView: BaseView {
                           blankSlate: getBlankSlate(),
                           backgroundColor: .clear,
                           pageInsets: .insets(top: R.Size.SheetGrabberTopInset),
-                          enableLongPress: true)
+                          enableLongPress: !isPSVGame)
     }
     
     private func updateContents() {
@@ -424,6 +453,14 @@ class CheatCodeListView: BaseView {
     
     private func setCheats(_ cheats: [GameCheat], activate: Bool, notifying: Bool = true) {
         func updateGameCheat() {
+            if isPSVGame {
+                cheats.forEach {
+                    PSVEmulatorBridge.setCheatEnabled(titleID: game.psvTitleID, key: $0.code, enabled: activate)
+                }
+                psvCheats = PSVEmulatorBridge.cheats(for: game.psvTitleID)
+                updateContents()
+                return
+            }
             if notifying {
                 Game.change { realm in
                     cheats.forEach({
@@ -439,6 +476,7 @@ class CheatCodeListView: BaseView {
                 })
             }
             DolphinCheatINI.sync(game: game)
+            PS2CheatFile.sync(game: game)
         }
         
         if !UserDefaults.standard.bool(forKey: R.DefaultKey.HasShowCheatCodeWarning), activate {
@@ -537,6 +575,77 @@ class CheatCodeListView: BaseView {
             if cheats.count == 0 {
                 UIView.makeToast(message: R.string.localizable.cheatImportFailed())
             }
+        }
+    }
+
+    private func presentCheatSearch() {
+        #if os(tvOS)
+        UIView.makeToast(message: R.string.localizable.tvFeatureUnavailable())
+        #else
+        UIView.makeAlert(title: R.string.localizable.searchCheatCodes(),
+                         detail: R.string.localizable.jumpThirdPartAlert(),
+                         cancelTitle: R.string.localizable.gotIt(),
+                         cancelAction: { [weak self] in
+            guard let self else { return }
+            GamehackingView.show(game: self.game)
+        })
+        #endif
+    }
+    
+    private func importPSVCheats() {
+        let type = UTType(filenameExtension: "psv") ?? .data
+        FilesImporter.shared.presentImportController(supportedTypes: [type],
+                                                     allowsMultipleSelection: false,
+                                                     manualHandle: { [weak self] urls in
+            guard let self, let url = urls.first else { return }
+            do {
+                _ = try PSVEmulatorBridge.importCheatFile(titleID: self.game.psvTitleID, from: url)
+                self.psvCheats = PSVEmulatorBridge.cheats(for: self.game.psvTitleID)
+                self.updateContents()
+                self.updateNavigation()
+                UIView.makeToast(message: R.string.localizable.psvCheatImported())
+            } catch {
+                UIView.makeToast(message: R.string.localizable.cheatImportFailed())
+            }
+        }, in: hostingWindowScene)
+    }
+    
+    private func importPS2Cheats() {
+        let type = UTType(filenameExtension: "pnach") ?? .data
+        FilesImporter.shared.presentImportController(supportedTypes: [type],
+                                                     allowsMultipleSelection: true,
+                                                     manualHandle: { [weak self] urls in
+            self?.importPNACH(urls: urls)
+        }, in: hostingWindowScene)
+    }
+
+    private func importPNACH(urls: [URL]) {
+        guard let gameCheats else { return }
+        var newCheats: [GameCheat] = []
+        var index = 0
+        for url in urls {
+            let text = (try? String(contentsOf: url, encoding: .utf8))
+                ?? (try? String(contentsOf: url, encoding: .isoLatin1))
+            guard let text else { continue }
+            for group in PS2CheatFile.parse(text) {
+                if gameCheats.contains(where: { $0.code == group.code }) || newCheats.contains(where: { $0.code == group.code }) {
+                    continue
+                }
+                let cheat = GameCheat()
+                cheat.id += index
+                cheat.name = group.name
+                cheat.code = group.code
+                cheat.type = "pnach"
+                newCheats.append(cheat)
+                index += 1
+            }
+        }
+        guard newCheats.count > 0 else {
+            UIView.makeToast(message: R.string.localizable.cheatImportFailed())
+            return
+        }
+        Game.change { _ in
+            game.gameCheats.append(objectsIn: newCheats)
         }
     }
     

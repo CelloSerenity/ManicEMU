@@ -14,7 +14,7 @@ import ZIPFoundation
 struct Database {
     /// Independent of marketing version. Bump only when Realm object schema changes; never decrease.
     /// Existing 2.0.0 databases already store this as 200 (`"2.0.0"` with dots stripped).
-    private static let schemaVersion: UInt64 = 200
+    static let schemaVersion: UInt64 = 201
     
     static func setup(completion: (()->Void)? = nil) {
         do {
@@ -356,6 +356,19 @@ struct Database {
                         config.setUsingCoreName(gameType: ._3ds, coreName: EmulationCore.Azahar.name)
                     }
                 }
+                
+                if systemCoreVersionNumber < 201 {
+                    //By default, Dolphin's language is English.
+                    let games = realm.objects(Game.self).where({ $0.gameType == .wii || $0.gameType == .ngc })
+                    try? realm.write({
+                        games.forEach({ $0.region = 1 })
+                    })
+                }
+                
+                if systemCoreVersionNumber < 210 {
+                    let games = realm.objects(Game.self).where({ $0.gameType == .ps2 })
+                    games.forEach({ $0.updateExtra(key: ExtraKey.isExternalPS2.rawValue, value: true) })
+                }
             }
             
             // After data migrations so Game.portraitSkin still points at live Skin objects.
@@ -374,6 +387,20 @@ struct Database {
         }
         completion?()
     }
+    
+    #if os(tvOS)
+    /// Drop live Realm objects before `TVStorage` renames `Runtime`.
+    /// The cache key is the path string, which does not change across modes, so an instance
+    /// opened earlier keeps the previous mode's file even after the bytes on disk have moved.
+    static func prepareForStorageSwap() {
+        Settings.discardLiveCache()
+        Theme.discardLiveCache()
+        Prefference.discardLiveCache()
+        ThemeManager.shared.stopObserving()
+        TVStorage.shared.stopTrackingLocalRecovery()
+        autoreleasepool { }
+    }
+    #endif
     
     static var realm: Realm {
         let config = defaultConfig
@@ -415,16 +442,22 @@ struct Database {
     
     private static var defaultConfig: Realm.Configuration {
         var config = Realm.Configuration.defaultConfiguration
+        #if os(tvOS)
+        // Every mode occupies this same Runtime path. Close the previous Realm before the
+        // directory is renamed, or the cache keeps serving the file that used to live here.
+        config.fileURL = TVStorage.shared.realmFileURL
+        #else
         if !FileManager.default.fileExists(atPath: R.Path.Realm) {
             try? FileManager.default.createDirectory(atPath: R.Path.Realm, withIntermediateDirectories: true)
         }
         config.fileURL = URL(fileURLWithPath: R.Path.RealmFilePath)
+        #endif
         config.schemaVersion = schemaVersion
         // Additive changes (new types/optional properties) apply automatically when this
         // version increases. Put property renames or destructive transforms inside.
         config.migrationBlock = { _, oldSchemaVersion in
-            if oldSchemaVersion < 200 {
-                // Prefference is a new type; Realm creates its table automatically.
+            if oldSchemaVersion < 201 {
+                // FilesSyncRecord is a new type; Realm creates its table automatically.
             }
         }
         return config
@@ -518,7 +551,11 @@ struct Database {
             skin.id = skinId
             skin.identifier = controllerSkin.identifier
             skin.name = controllerSkin.name
+            #if os(tvOS)
+            skin.fileName = "\(core.name)_TV.manicskin"
+            #else
             skin.fileName = "\(core.name).manicskin"
+            #endif
             skin.gameType = gameType
             skin.skinType = .default
             defaultSkins.append(skin)
@@ -600,7 +637,11 @@ struct Database {
             let realm = Database.realm
             let fileManager = FileManager.default
             let resourcePath = R.Path.Resource
+            #if os(tvOS)
+            let standardDefaultFileNames = Set(System.allCores.map { "\($0.name)_TV.manicskin" })
+            #else
             let standardDefaultFileNames = Set(System.allCores.map { "\($0.name).manicskin" })
+            #endif
             if let contents = try? fileManager.contentsOfDirectory(atPath: resourcePath) {
                 let skinNames = contents.filter { $0.hasSuffix(".manicskin") }
                 Log.debug("[Skin] addEmbedSkins: found \(skinNames.count) .manicskin files")

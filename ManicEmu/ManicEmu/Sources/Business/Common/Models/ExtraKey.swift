@@ -55,7 +55,6 @@ enum ExtraKey: String {
     case j2meScreenRotate
     case coreConfigs
     case skinSoundEffects
-    case jitType
     case biosName
     case pretendoConfig
     case identifier
@@ -70,9 +69,16 @@ enum ExtraKey: String {
     case gamehackingBookMark
     case steamGridDBAPIKey
     case landscapeListStyle
+    case landscapeCarouselEnabled
     case landscapeShaderToy
     case landscapeBackgroundMusic
     case landscapeSoundEffects
+    /// Sound pack for the RetroAchievements game-summary cue. Empty string turns it off.
+    case achievementsInfoSound
+    /// Sound pack for a single achievement unlock. Empty string turns it off.
+    case achievementsUnlockSound
+    /// Sound pack for a leaderboard submission. Empty string turns it off.
+    case achievementsSubmitSound
     case gameMetadata
     case hasQueryMetadata
     case hideGameRating
@@ -86,4 +92,44 @@ enum ExtraKey: String {
     case symbianPackages
     case wiiController
     case dolphinManicInterpreter
+    case autoEnableJITOnLaunch
+    case slowMotionSpeed
+    case iCloudSyncROM
+    case iCloudSyncROMPlatforms
+    /// Restrict ROM transfers to Wi-Fi. Saves and other small data ignore this.
+    case iCloudSyncROMWiFiOnly
+    /// Largest ROM, in bytes, allowed to reach iCloud Drive. 0 means no limit.
+    case iCloudSyncROMSizeLimit
+    case wswanRotation
+    case wswanPalette
+    case arcadeType//naomi=1 atomiswave=2 segasp=3
+    /// Game that launches a third-party emulator via a custom URL scheme.
+    case isUrlGame
+    /// Launch URL for `isUrlGame`. Game.id is an MD5 of this string so CreamAsset filenames stay valid.
+    case urlGameURL
+    /// JSON recipe mapping FLASHSkinButton raw values to FLASHKey (KeyboardEvent.code) values.
+    case skinButtonBinding
+    /// RomM ROM id for a game imported from that service.
+    case rommRomId
+    /// ImportService.id of the RomM instance that imported the game.
+    case rommServiceId
+    /// Play-time milliseconds already pushed to RomM; only the local delta is sent next time.
+    case rommPlayDurationPushed
+    /// `GameOption.DualScreenSize` raw value. Missing means medium.
+    case dualScreenSize
+    /// `GameOption.DualScreenCorner` raw value. Missing means bottom right.
+    case dualScreenPosition
+    /// tvOS only. Hides the controller skin while playing this game.
+    case tvHideSkin
+    /// tvOS only. `GameOption.AirPlayScaling` raw value used when `tvHideSkin` is on. Missing means core provided.
+    case tvScaling
+    /// tvOS only. `GameOption.AirPlayLayout` raw value for NDS and 3DS when `tvHideSkin` is on. Missing means embedded bottom right.
+    case tvLayout
+    case playOnWatch
+    //Used to mark whether a PS2 game was imported from ARMSX2
+    case isExternalPS2
+    /// Title ID of an installed PS Vita app.
+    case psvTitleID
+    /// When true, touches on the PSV game picture go to the rear touchpad.
+    case psvEnableRearTouch
 }

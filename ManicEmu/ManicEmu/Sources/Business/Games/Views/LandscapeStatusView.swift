@@ -9,7 +9,21 @@
 import Network
 
 ///横屏模式导航栏右侧的状态胶囊 展示时间/日期/WiFi/电量/手柄连接状态
-class LandscapeStatusView: UIVisualEffectView {
+class LandscapeStatusView: UIView {
+    
+    private let effectContainerView: UIVisualEffectView = {
+        let view = UIVisualEffectView()
+        if #available(iOS 26.0, tvOS 26.0, *) {
+            let glassEffect = UIGlassEffect(style: .clear)
+            glassEffect.tintColor = R.Color.BackgroundSecondary.withAlphaComponent(0.2)
+            glassEffect.isInteractive = true
+            view.effect = glassEffect
+        } else {
+            view.contentView.backgroundColor = R.Color.BackgroundSecondary
+        }
+        view.masksToBounds = true
+        return view
+    }()
     
     private let containerView: UIStackView = {
         let view = UIStackView()
@@ -24,7 +38,6 @@ class LandscapeStatusView: UIVisualEffectView {
     private let batteryIconView = ASIconView(.symbol(.battery100, colors: [R.Color.LabelPrimary]))
     private lazy var controllerIconView: ASButtonView = {
         let view = ASButtonView(.small(title: ""))
-        view.enableFocusEffects = false
         view.didTapButton = { [weak self] in
             self?.didTapController?()
         }
@@ -43,22 +56,17 @@ class LandscapeStatusView: UIVisualEffectView {
     var didTapController: (() -> Void)? = nil
     
     init() {
-        super.init(effect: nil)
+        super.init(frame: .zero)
         
-        masksToBounds = true
         setContentHuggingPriority(.required, for: .horizontal)
         setContentCompressionResistancePriority(.required, for: .horizontal)
         
-        if #available(iOS 26.0, tvOS 26.0, *) {
-            let glassEffect = UIGlassEffect(style: .clear)
-            glassEffect.tintColor = R.Color.BackgroundSecondary.withAlphaComponent(0.2)
-            glassEffect.isInteractive = true
-            effect = glassEffect
-        } else {
-            backgroundColor = R.Color.BackgroundSecondary
+        addSubview(effectContainerView)
+        effectContainerView.snp.makeConstraints { make in
+            make.edges.equalToSuperview()
         }
         
-        contentView.addSubview(containerView)
+        effectContainerView.contentView.addSubview(containerView)
         containerView.snp.makeConstraints { make in
             make.leading.top.bottom.equalToSuperview().inset(UIEdgeInsets(horizontal: R.Size.ContentSpaceMedium*2, vertical: R.Size.ContentSpaceExtraSmall*2))
         }
@@ -74,7 +82,7 @@ class LandscapeStatusView: UIVisualEffectView {
             }
         }
         
-        contentView.addSubview(controllerIconView)
+        addSubview(controllerIconView)
         controllerIconView.snp.makeConstraints { make in
             make.leading.equalTo(containerView.snp.trailing).offset(R.Size.ContentSpaceExtraSmall)
             make.top.trailing.bottom.equalToSuperview()
@@ -115,7 +123,7 @@ class LandscapeStatusView: UIVisualEffectView {
     
     override func layoutSubviews() {
         super.layoutSubviews()
-        layerCornerRadius = bounds.height/2
+        effectContainerView.layerCornerRadius = bounds.height/2
     }
     
     //MARK: - 时间日期
@@ -150,9 +158,13 @@ class LandscapeStatusView: UIVisualEffectView {
         pathMonitor = monitor
     }
     
-    //MARK: - 电量
+    //MARK: - Battery
     
     private func setupBatteryMonitor() {
+        #if os(tvOS)
+        // Apple TV has no battery.
+        batteryIconView.isHidden = true
+        #else
         UIDevice.current.isBatteryMonitoringEnabled = true
         updateBattery()
         batteryLevelNotification = NotificationCenter.default.addObserver(forName: UIDevice.batteryLevelDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
@@ -161,12 +173,14 @@ class LandscapeStatusView: UIVisualEffectView {
         batteryStateNotification = NotificationCenter.default.addObserver(forName: UIDevice.batteryStateDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
             self?.updateBattery()
         }
+        #endif
     }
     
+    #if !os(tvOS)
     private func updateBattery() {
         let level = UIDevice.current.batteryLevel
         guard level >= 0 else {
-            //模拟器等无法获取电量的场景
+            // No battery reading (e.g. Simulator)
             batteryIconView.isHidden = true
             return
         }
@@ -196,6 +210,7 @@ class LandscapeStatusView: UIVisualEffectView {
         }
         batteryIconView.icon = .symbol(symbol, colors: [color])
     }
+    #endif
     
     //MARK: - 手柄
     

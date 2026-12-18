@@ -39,11 +39,11 @@ class PlayHistoryView: BaseView {
         view.dataSource = self
         view.delegate = self
         view.contentInset = .insets(top: R.Size.ContentSpaceSmall,
-                                    bottom: R.Size.ContentInsetBottom)
+                                    bottom: R.Size.ContentInsetBottom(window: hostingWindow))
         view.blankSlateView = PlayHistoryBlankSlateView(tapAction: { [weak self] type in
             guard let self = self else { return }
             if type == .importGame {
-                FilesImporter.shared.presentImportController(supportedTypes: UTType.gameTypes)
+                FilesImporter.shared.presentImportController(supportedTypes: UTType.gameTypes, in: self.hostingWindowScene)
             } else if type == .startGame {
                 if self.showAsSheet {
                     self.hide()
@@ -52,6 +52,9 @@ class PlayHistoryView: BaseView {
                 }
             }
         })
+        if UIDevice.isPhoneDuoSplitView && !UIDevice.isPhoneDuoSplitViewRight {
+            view.insetsLayoutMarginsFromSafeArea = false
+        }
         return view
     }()
     
@@ -64,12 +67,16 @@ class PlayHistoryView: BaseView {
     
     required init?(parameters: Any...) {
         self.asSideMenu = parameters.compactMap({ $0 as? Bool }).first ?? false
-        super.init(frame: CGRect(origin: .zero, size: R.Size.WindowSize))
+        super.init(frame: CGRect(origin: .zero, size: R.Size.ApplicationWindowSize))
         
         addSubview(navigationView)
         navigationView.snp.makeConstraints { make in
             make.top.equalTo(safeAreaLayoutGuide).offset(R.Size.SheetGrabberTopInset)
-            make.leading.trailing.equalTo(self.safeAreaLayoutGuide)
+            if UIDevice.isPhoneDuoSplitView && !UIDevice.isPhoneDuoSplitViewRight {
+                make.leading.trailing.equalToSuperview()
+            } else {
+                make.leading.trailing.equalTo(self.safeAreaLayoutGuide)
+            }
             make.height.equalTo(R.Size.NavigationHeight)
         }
         
@@ -91,12 +98,14 @@ class PlayHistoryView: BaseView {
     }
     
     private func createLayout() -> UICollectionViewLayout {
-        let layout = UICollectionViewCompositionalLayout  { sectionIndex, env in
+        let configuration = UICollectionViewCompositionalLayoutConfiguration()
+        configuration.contentInsetsReference = (UIDevice.isPhoneDuoSplitView && !UIDevice.isPhoneDuoSplitViewRight) ? .none : .safeArea
+        let layout = UICollectionViewCompositionalLayout(sectionProvider: { sectionIndex, env in
             let item = NSCollectionLayoutItem(layoutSize: NSCollectionLayoutSize(widthDimension: .fractionalWidth(1),
                                                                                  heightDimension: .fractionalHeight(1)))
             //group布局
             let group = NSCollectionLayoutGroup.horizontal(layoutSize: NSCollectionLayoutSize(widthDimension: .fractionalWidth(1),
-                                                                                              heightDimension: .absolute(sectionIndex == 0 ? 238*(UIDevice.isPad ? 0.8 : 1) : 64)),
+                                                                                              heightDimension: .absolute(sectionIndex == 0 ? sizeScaled(238)*(UIDevice.isPad || UIDevice.isTV ? 0.8 : 1) : sizeScaled(64))),
                                                            subitems: [item])
             group.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: R.Size.ContentSpaceLarge, bottom: 0, trailing: R.Size.ContentSpaceLarge)
             //section布局
@@ -108,7 +117,7 @@ class PlayHistoryView: BaseView {
                                                             trailing: 0)
             return section
             
-        }
+        }, configuration: configuration)
         return layout
     }
     

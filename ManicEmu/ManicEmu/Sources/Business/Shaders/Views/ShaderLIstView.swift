@@ -242,6 +242,10 @@ class ShaderListView: BaseView {
         if games.count > 0 {
             dimensions = games.first?.gameType.manicEmuCore?.videoFormat.dimensions
         }
+        if let ds = dimensions {
+            dimensions = sizeScaled(ds)
+        }
+        
         let view = ShaderPreviewView(dimensions: dimensions, image: gameplaySnapshot, shader: previewShader)
         return view
     }()
@@ -307,19 +311,9 @@ class ShaderListView: BaseView {
         }
         
         addSubview(navigationView)
-        navigationView.snp.makeConstraints { make in
-            if showClose {
-                make.top.equalToSuperview().offset(R.Size.SheetGrabberTopInset)
-            } else {
-                make.top.equalToSuperview().offset(R.Size.ContentInsetTop)
-            }
-            make.leading.trailing.equalTo(safeAreaLayoutGuide)
-            make.height.equalTo(R.Size.NavigationHeight)
-        }
+        updateNavigationViewConstraints()
         
         addSubview(listPageView)
-        
-        updateViewsContraits()
         
         loadShader { [weak self] in
             self?.updateNavigation()
@@ -352,6 +346,39 @@ class ShaderListView: BaseView {
     
     @MainActor required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
+    }
+    
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        updateViewsContraits()
+        updateNavigationViewConstraints()
+    }
+    
+    private func updateNavigationViewConstraints() {
+        navigationView.snp.remakeConstraints { make in
+            if UIDevice.isPhoneDuoOuter && UIDevice.currentOrientation == .landscapeRight {
+                if let cameraArea = DuoLayoutKit.sideStrip()?.cameraArea() {
+                    make.leading.equalToSuperview().inset(cameraArea.width - R.Size.ContentSpaceMedium)
+                    make.top.equalToSuperview().offset((cameraArea.height - R.Size.NavigationHeight)/2)
+                } else {
+                    make.leading.equalToSuperview().inset(R.Size.iPhoneDuoOuterCameraEdge + R.Size.iPhoneDuoOuterCameraSize.width - R.Size.ContentSpaceMedium)
+                    make.top.equalToSuperview().offset(R.Size.iPhoneDuoOuterCameraEdge)
+                }
+                make.trailing.equalToSuperview()
+            } else {
+                if UIDevice.isPhoneDuo {
+                    make.leading.trailing.equalToSuperview()
+                } else {
+                    make.leading.trailing.equalTo(safeAreaLayoutGuide)
+                }
+                if showClose {
+                    make.top.equalToSuperview().offset(R.Size.SheetGrabberTopInset)
+                } else {
+                    make.top.equalToSuperview().offset(R.Size.ContentInsetTop(window: hostingWindow))
+                }
+            }
+            make.height.equalTo(R.Size.NavigationHeight)
+        }
     }
     
     private func handleAction(_ action: ASListPage.Action) {
@@ -569,7 +596,7 @@ class ShaderListView: BaseView {
             if isGlsl {
                 return $0 == .n64
             } else {
-                return !$0.externalType
+                return !$0.externalType && $0 != .ps2
             }
         })
         
@@ -577,17 +604,16 @@ class ShaderListView: BaseView {
         
         let prefference = Prefference.defalut.getGameTypePrefference(kind: .shader)
         
-        let cells: [[ASListPage.Cell]] = gameTypes.map({
+        let cells: [[ASListPage.Cell]] = gameTypes.map({ gameType in
             var isSelected = false
             if let prefference,
-               let key = Prefference.StoreKey.shaderKey(gameType: $0, isGlsl: isGlsl).key {
+               let key = Prefference.StoreKey.shaderKey(gameType: gameType, isGlsl: isGlsl).key {
                 let shaderPath = prefference[key]
                 if shaderPath == selectedShader.relativePath {
                     isSelected = true
                 }
             }
-            return [.iconTitleDetailRadioCell(title: $0.localizedShortName,
-                                              isSelected: isSelected)]
+            return [gameType.listCell(appending: .radio(.init(isSelected: isSelected)))]
         })
         
         var sheetStyle: ASSheet.Style = .simpleList(icon: .symbolImage(R.image.category_iconSymbols()),
@@ -786,7 +812,7 @@ class ShaderListView: BaseView {
     }
     
     private func getTop() -> (UIView, ASViewLayout, Bool) {
-        return (topView, .fixedHeight(UIDevice.isLandscape && showClose ? 116 : 318), true)
+        return (topView, .fixedHeight(preferredLayoutStyle == .landscape && showClose ? sizeScaled(116) : sizeScaled(318)), true)
     }
     
     private func getCell(shader: Shader, isSelected: Bool) -> ASListPage.Cell {
@@ -865,28 +891,26 @@ class ShaderListView: BaseView {
                                         title: R.string.localizable.cloudDriveBrowserDownload(),
                                         titleColor: R.Color.LabelPrimary.forceStyle(.dark),
                                         background: R.Color.Main),
-                         layoutInsets: .insets(bottom: R.Size.ContentInsetBottom))
+                         layoutInsets: .insets(bottom: R.Size.ContentInsetBottom(window: hostingWindow)))
             
         case .imported:
             return .init(title: R.string.localizable.noShaders(),
                          detail: R.string.localizable.importShader(),
-                         layoutInsets: .insets(bottom: R.Size.ContentInsetBottom))
+                         layoutInsets: .insets(bottom: R.Size.ContentInsetBottom(window: hostingWindow)))
             
         case .custom:
             return .init(title: R.string.localizable.noShaders(),
                          detail: R.string.localizable.customShaderDesc(),
-                         layoutInsets: .insets(bottom: R.Size.ContentInsetBottom))
+                         layoutInsets: .insets(bottom: R.Size.ContentInsetBottom(window: hostingWindow)))
             
         }
     }
     
     private func getListPage() -> ASListPage {
-        let listInsetBottom = (UIDevice.isPad && !showClose) ? R.Size.ContentInsetBottom + R.Size.HomeTabBarSize.height + R.Size.ContentSpaceMedium : 0
-        
         return ASListPage(top: getTop(),
                           sections: getSections(),
                           blankSlate: getBlankSlate(),
-                          listInsets: .insets(bottom: listInsetBottom),
+                          listInsets: .insets(bottom: R.Size.ContentInsetBottomForSettingPage(showAsDetail: ((UIDevice.isPad || UIDevice.isTV) && !showClose) || UIDevice.isPhoneDuoInnerFullScreen)),
                           enableLongPress: true)
     }
     
@@ -966,6 +990,52 @@ class ShaderListView: BaseView {
                                              fileNames: [R.Strings.SlangShader, R.Strings.GLSLShader])
         })
     }
+    
+    private func updateViewsContraits() {
+        previewView.removeFromSuperview()
+        if preferredLayoutStyle == .landscape, showClose {
+            addSubview(previewView)
+            previewView.snp.remakeConstraints { make in
+                make.top.equalTo(navigationView.snp.bottom)
+                make.leading.equalToSuperview().inset(R.Size.ContentSpaceMedium)
+                if UIDevice.isPhoneDuo {
+                    make.bottom.equalToSuperview()
+                } else {
+                    make.bottom.equalTo(safeAreaLayoutGuide)
+                }
+                
+            }
+            listPageView.top = getTop()
+            
+            listPageView.snp.remakeConstraints { make in
+                make.top.equalTo(navigationView.snp.bottom)
+                make.leading.equalTo(previewView.snp.trailing)
+                make.width.equalTo(previewView)
+                if UIDevice.isPhoneDuo {
+                    make.trailing.equalToSuperview()
+                } else {
+                    make.trailing.equalTo(safeAreaLayoutGuide)
+                }
+                make.bottom.equalToSuperview()
+            }
+            
+        } else {
+            topView.addSubview(previewView)
+            previewView.snp.remakeConstraints { make in
+                make.top.equalTo(segmentView.snp.bottom).offset(R.Size.ContentSpaceMedium)
+                make.leading.trailing.equalToSuperview().inset(R.Size.ContentSpaceMedium)
+                make.height.equalTo(sizeScaled(182))
+            }
+            listPageView.top = getTop()
+            
+            listPageView.snp.remakeConstraints { make in
+                make.top.equalTo(navigationView.snp.bottom)
+                make.leading.equalTo(safeAreaLayoutGuide)
+                make.trailing.equalTo(safeAreaLayoutGuide)
+                make.bottom.equalToSuperview()
+            }
+        }
+    }
 }
 
 extension ShaderListView: ShowableView {
@@ -1007,49 +1077,5 @@ extension ShaderListView: ShowableView {
             return true
         }
         return sheetData
-    }
-}
-
-extension ShaderListView: ViewTransition {
-    private func updateViewsContraits() {
-        previewView.removeFromSuperview()
-        if UIDevice.isLandscape, showClose {
-            addSubview(previewView)
-            previewView.snp.remakeConstraints { make in
-                make.top.equalTo(navigationView.snp.bottom)
-                make.leading.equalTo(navigationView)
-                make.bottom.equalTo(safeAreaLayoutGuide)
-            }
-            listPageView.top = getTop()
-            
-            listPageView.snp.remakeConstraints { make in
-                make.top.equalTo(navigationView.snp.bottom)
-                make.leading.equalTo(previewView.snp.trailing)
-                make.width.equalTo(previewView)
-                make.trailing.equalTo(safeAreaLayoutGuide)
-                make.bottom.equalToSuperview()
-            }
-            
-        } else {
-            topView.addSubview(previewView)
-            previewView.snp.remakeConstraints { make in
-                make.top.equalTo(segmentView.snp.bottom).offset(R.Size.ContentSpaceMedium)
-                make.leading.trailing.equalToSuperview().inset(R.Size.ContentSpaceMedium)
-                make.height.equalTo(182)
-            }
-            listPageView.top = getTop()
-            
-            listPageView.snp.remakeConstraints { make in
-                make.top.equalTo(navigationView.snp.bottom)
-                make.leading.equalTo(safeAreaLayoutGuide)
-                make.trailing.equalTo(safeAreaLayoutGuide)
-                make.bottom.equalToSuperview()
-            }
-        }
-    }
-    
-    func viewAlongsideTransition() {
-        guard showAsSheet else { return }
-        updateViewsContraits()
     }
 }

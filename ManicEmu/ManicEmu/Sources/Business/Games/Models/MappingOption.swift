@@ -53,6 +53,12 @@ enum MappingOption: String, CaseIterable {
     //v2.0.0 j2meSettings/dosSettings has been replaced with coreSettings
     case coreSettings
     case rewind
+    //v2.0.1
+    case slowMotion
+    case wswanRotation
+    case ndsLidToggle
+    case skinButtonBinding
+    case shakeAction
     
     //Both the key and the value need to be unique
     static let GameOptionMappings: BiMap<MappingOption, GameOption> = [
@@ -88,7 +94,11 @@ enum MappingOption: String, CaseIterable {
         .triggerPro: .triggerPro,
         .screenScaling: .screenScaling,
         .insertDisc: .insertDisc,
-        .coreSettings: .coreSettings
+        .coreSettings: .coreSettings,
+        .wswanRotation: .wswanRotation,
+        .ndsLidToggle: .ndsLidToggle,
+        .skinButtonBinding: .skinButtonBinding,
+        .shakeAction: .shakeAction
     ]
     
     static func availableOptions(games: [Game]) -> [Self] {
@@ -121,6 +131,14 @@ enum MappingOption: String, CaseIterable {
             availableMappingOptions.append(.useKeyboardSkin)
         }
         
+        if games.allSatisfy({ $0.supportSlowMotion }) {
+            availableMappingOptions.append(.slowMotion)
+        }
+        
+        if games.allSatisfy({ $0.gameType == .ps2 }) {
+            availableMappingOptions.append(.toggleAnalog)
+        }
+        
         return availableMappingOptions
     }
     
@@ -140,6 +158,9 @@ enum MappingOption: String, CaseIterable {
             
         case .rewind:
             return GameOption.rewind.icon
+            
+        case .slowMotion:
+            return GameOption.slowMotion.icon
             
         default:
             return .symbol(.questionmark)
@@ -167,6 +188,8 @@ enum MappingOption: String, CaseIterable {
             return "Right Difficulty"
         case .rewind:
             return GameOption.rewind.title
+        case .slowMotion:
+            return GameOption.slowMotion.title
         default:
             return ""
         }

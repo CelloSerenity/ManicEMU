@@ -13,12 +13,80 @@ extension GameType {
     static let ns = GameType("public.aoshuang.game.ns")
     static let xbox360 = GameType("public.aoshuang.game.xbox360")
     static let xbox = GameType("public.aoshuang.game.xbox")
-    static let ps2 = GameType("public.aoshuang.game.ps2")
 }
 
 struct EmulatorInteractionKit {
     enum EmulatorType {
-        case meloNX, xeniOS, dukeX, armsx2
+        case meloNX, xeniOS, dukeX, armsx2, melocafe
+    }
+    
+    /// Display name plus the public URL scheme. Extra ARMSX2 aliases stay in `supportedLaunchSchemes`.
+    static let supportedLaunchers: [(name: String, scheme: String)] = [
+        ("Delta", "delta"),
+        ("RetroArch", "retroarch"),
+        ("PPSSPP", "ppsspp"),
+        ("Provenance", "provenance"),
+        ("Gamma", "gamma"),
+        ("GBA4iOS", "gba4ios"),
+        ("MeloNX", "atariemulator"),
+        ("XeniOS", "xenios"),
+        ("DukeX", "dukex"),
+        ("ARMSX2", "armsx2"),
+        ("Consoles", "consolesapp"),
+        ("MeloCafe", "melocafe")
+    ]
+    
+    /// Schemes that must also be listed in `LSApplicationQueriesSchemes`.
+    static let supportedLaunchSchemes: Set<String> = Set(supportedLaunchers.map(\.scheme)).union([
+        "armsx2-ios",
+        "armsx2ios"
+    ])
+    
+    enum LaunchURLValidation {
+        case ok(URL)
+        case invalid
+        case unsupportedScheme
+    }
+    
+    /// Parse a pasted emulator deep link. Rejects http(s)/file and unknown schemes.
+    static func validateLaunchURL(_ string: String) -> LaunchURLValidation {
+        let trimmed = string.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return .invalid }
+        guard let components = URLComponents(string: trimmed),
+              let scheme = components.scheme?.lowercased(),
+              !scheme.isEmpty else {
+            return .invalid
+        }
+        if scheme == "http" || scheme == "https" || scheme == "file" || scheme == "ftp" {
+            return .unsupportedScheme
+        }
+        guard supportedLaunchSchemes.contains(scheme) else {
+            return .unsupportedScheme
+        }
+        if let url = components.url {
+            return .ok(url)
+        }
+        if let url = URL(string: trimmed) {
+            return .ok(url)
+        }
+        return .invalid
+    }
+    
+    static func openExternalGameURL(_ string: String) {
+        let trimmed = string.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let url = URL(string: trimmed) ?? URLComponents(string: trimmed)?.url else {
+            UIView.makeToast(message: R.string.localizable.addUrlGameInvalidUrl())
+            return
+        }
+        UIApplication.shared.open(url, options: [:]) { success in
+            guard !success else { return }
+            DispatchQueue.main.async {
+                let scheme = url.scheme ?? ""
+                UIView.makeToast(message: scheme.isEmpty
+                                 ? R.string.localizable.addUrlGameInvalidUrl()
+                                 : R.string.localizable.notInstall(scheme))
+            }
+        }
     }
     
     static func isInstalled(type: EmulatorType) -> Bool {
@@ -33,6 +101,8 @@ struct EmulatorInteractionKit {
             return UIApplication.shared.canOpenURL(R.URLs.FetchARMSX2Games)
                 || UIApplication.shared.canOpenURL(URL(string: "\(R.Strings.ARMSX2Scheme)-ios://library")!)
                 || UIApplication.shared.canOpenURL(URL(string: "\(R.Strings.ARMSX2Scheme)ios://library")!)
+        case .melocafe:
+            return UIApplication.shared.canOpenURL(R.URLs.FetchMeloCafeGames)
         }
     }
     
@@ -47,6 +117,8 @@ struct EmulatorInteractionKit {
                 UIApplication.shared.open(R.URLs.DukeXGameLaunch(gameId: id))
             case .armsx2:
                 UIApplication.shared.open(R.URLs.ARMSX2GameLaunch(gameId: id))
+            case .melocafe:
+                UIApplication.shared.open(R.URLs.MeloCafeGameLaunch(gameId: id))
             }
         } else {
             DispatchQueue.main.asyncAfter(delay: 0.35) {
@@ -59,6 +131,8 @@ struct EmulatorInteractionKit {
                     UIView.makeToast(message: R.string.localizable.notInstall("DukeX"))
                 case .armsx2:
                     UIView.makeToast(message: R.string.localizable.notInstall("ARMSX2"))
+                case .melocafe:
+                    UIView.makeToast(message: R.string.localizable.notInstall("MeloCafe"))
                 }
             }
         }
@@ -75,6 +149,8 @@ struct EmulatorInteractionKit {
                 UIApplication.shared.open(R.URLs.FetchDukeXGames)
             case .armsx2:
                 UIApplication.shared.open(R.URLs.FetchARMSX2Games)
+            case .melocafe:
+                UIApplication.shared.open(R.URLs.FetchMeloCafeGames)
             }
             
         } else {
@@ -87,13 +163,15 @@ struct EmulatorInteractionKit {
                 UIView.makeToast(message: R.string.localizable.notInstall("DukeX"))
             case .armsx2:
                 UIView.makeToast(message: R.string.localizable.notInstall("ARMSX2"))
+            case .melocafe:
+                UIView.makeToast(message: R.string.localizable.notInstall("MeloCafe"))
             }
         }
     }
     
     static func processGames(type: EmulatorType, callbackUrl: URL) {
         var delay: Double
-        if let _ = ApplicationSceneDelegate.applicationWindow {
+        if let _ = UIWindow.applicationWindow {
             delay = 0.0
         } else {
             delay = 3.0
@@ -104,7 +182,7 @@ struct EmulatorInteractionKit {
             let realm = Database.realm
             for mg in fromGames {
                 if let _ = realm.object(ofType: Game.self, forPrimaryKey: mg.titleId) {
-                    Log.debug("MeloNX游戏已存在:\(mg.titleId) \(mg.titleName)")
+                    Log.debug("External game already exists: \(mg.titleId) \(mg.titleName)")
                 } else {
                     let game = Game()
                     switch type {
@@ -121,6 +199,12 @@ struct EmulatorInteractionKit {
                         let ext = URL(fileURLWithPath: mg.titleId).pathExtension.lowercased()
                         game.fileExtension = ext.isEmpty ? "iso" : ext
                         game.gameType = .ps2
+                        game.extras = [ExtraKey.isExternalPS2.rawValue: true].jsonData()
+                    case .melocafe:
+                        // Launch key is the decimal title id. Extension is only for the library row.
+                        let ext = mg.fileExtension.lowercased()
+                        game.fileExtension = ext.isEmpty ? "wua" : ext
+                        game.gameType = .wiiu
                     }
                     game.id = mg.titleId
                     game.name = mg.titleName
@@ -147,6 +231,8 @@ struct EmulatorInteractionKit {
                         UIView.makeToast(message: R.string.localizable.biosImportSuccess("DukeX Games"))
                     case .armsx2:
                         UIView.makeToast(message: R.string.localizable.biosImportSuccess("ARMSX2 Games"))
+                    case .melocafe:
+                        UIView.makeToast(message: R.string.localizable.biosImportSuccess("MeloCafe Games"))
                     }
                 }
             }
@@ -162,14 +248,25 @@ struct GameScheme: Codable, Identifiable, Equatable, Hashable, Sendable {
     var developer: String
     var version: String
     var iconData: Data?
+    /// Set when the callback is MeloCafe's `GameInfoSwift` list. Not part of the shared JSON.
+    var fileExtension: String = ""
+    
+    enum CodingKeys: String, CodingKey {
+        case id, titleName, titleId, developer, version, iconData
+    }
     
     static func pullFromURL(_ url: URL) -> [GameScheme] {
         if let components = URLComponents(url: url, resolvingAgainstBaseURL: true) {
             let items = components.queryItems ?? []
             if let text = items.first(where: { $0.name == "games" })?.value,
-                let data = GameScheme.base64URLDecode(text),
-                let decoded = try? JSONDecoder().decode([GameScheme].self, from: data) {
-                return decoded
+               let data = GameScheme.base64URLDecode(text) {
+                if let decoded = try? JSONDecoder().decode([GameScheme].self, from: data) {
+                    return decoded
+                }
+                // MeloCafe sends `[GameInfoSwift]` (`id`, `title`, `path`, `icon`).
+                if let library = try? JSONDecoder().decode([MeloCafeGame].self, from: data) {
+                    return library.map(\.gameScheme)
+                }
             }
             // ARMSX2 sends `payload` wrapping `{ games: [{ title, fileName, ... }] }`.
             if let text = items.first(where: { $0.name == "payload" })?.value,
@@ -189,6 +286,31 @@ struct GameScheme: Codable, Identifiable, Equatable, Hashable, Sendable {
             base64 = base64.appending("=")
         }
         return Data(base64Encoded: base64)
+    }
+}
+
+/// MeloCafe `GameInfoSwift`. Launch key is the decimal `id` (`melocafe://game?id=`).
+private struct MeloCafeGame: Decodable {
+    let id: UInt64
+    let title: String
+    let path: String
+    let icon: Data
+    
+    var gameScheme: GameScheme {
+        let trimmedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let fileURL = URL(fileURLWithPath: path)
+        let titleName = trimmedTitle.isEmpty
+            ? fileURL.deletingPathExtension().lastPathComponent
+            : trimmedTitle
+        return GameScheme(
+            id: String(id),
+            titleName: titleName,
+            titleId: String(id),
+            developer: "",
+            version: "1.0",
+            iconData: icon.isEmpty ? nil : icon,
+            fileExtension: fileURL.pathExtension
+        )
     }
 }
 

@@ -9,7 +9,9 @@
 
 
 import AVFoundation
+#if !SIMULATOR && !os(tvOS)
 import Citra
+#endif
 import MetalKit
 
 extension GameType
@@ -99,6 +101,44 @@ extension GameType
 }
 
 struct ThreeDS: DeltaCoreProtocol {
+    /// Library entry for a Home Menu that already lives in NAND.
+    /// `.app` romUrl points at that NAND content, so copying it with replacement deletes the source.
+    static func registerInstalledHomeMenu(at fileURL: URL, identifier: UInt64) {
+        let titleLow = String(format: "%08x", UInt32(identifier & 0xFFFFFFFF))
+        let regionByTitle = [
+            "00008202": "JPN",
+            "00008f02": "USA",
+            "00009802": "EUR",
+            "0000a102": "CHN",
+            "0000a902": "KOR",
+            "0000b102": "TWN"
+        ]
+        guard let region = regionByTitle[titleLow] else { return }
+        guard let hash = FileHashUtil.truncatedHash(url: fileURL) else { return }
+        let realm = Database.realm
+        if let game = realm.object(ofType: Game.self, forPrimaryKey: hash) {
+            if game.isDeleted {
+                try? realm.write { game.isDeleted = false }
+            }
+            return
+        }
+        let game = Game()
+        game.id = hash
+        game.name = fileURL.deletingPathExtension().lastPathComponent
+        game.fileExtension = fileURL.pathExtension
+        game.gameType = ._3ds
+        game.extras = [
+            ExtraKey.identifier.rawValue: identifier,
+            ExtraKey.regions.rawValue: region
+        ].jsonData()
+        game.aliasName = "Home Menu (\(region))"
+        game.importDate = Date()
+        if let index = GlobalCoreSwitch.getConfig(realm: realm).getUsingCoreIndex(gameType: ._3ds) {
+            game.defaultCore = index
+        }
+        try? realm.write { realm.add(game) }
+    }
+
     static func generate3DSHomeMenu() {
         let homeMenus = [
             "JPN": "/00008202/",
@@ -178,6 +218,7 @@ struct ThreeDS: DeltaCoreProtocol {
     
     //For Citra
     static func setupCheats(identifier: UInt64, cheatsTxt: String, enableCheats: [String]) {
+#if !SIMULATOR && !os(tvOS)
         let manager = CitraCheatsManager(identifier: identifier)
         let path = manager.cheatFilePath()
         try? cheatsTxt.writeWithCompletePath(to: URL(fileURLWithPath: path))
@@ -192,6 +233,7 @@ struct ThreeDS: DeltaCoreProtocol {
             manager.update(cheat, at: index)
         }
         manager.saveCheats()
+#endif
     }
     
     struct Cheat {
@@ -221,13 +263,229 @@ struct ThreeDS: DeltaCoreProtocol {
             return Cheat(name: title, code: code)
         }
     }
+
+    /// User-supplied key file Citra reads from sysdata. A copy left by an older build counts.
+    static var hasAesKeys: Bool {
+        FileManager.default.fileExists(atPath: R.Path.ThreeDSSystemData.appendingPathComponent("aes_keys.txt"))
+    }
+
+    /// Header-only. `.3dsx` and anything that is not an NCCH, NCSD, or CIA is reported as not encrypted.
+    static func isEncryptedROM(at url: URL) -> Bool {
+        let accessed = url.startAccessingSecurityScopedResource()
+        defer {
+            if accessed {
+                url.stopAccessingSecurityScopedResource()
+            }
+        }
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return false }
+        defer { try? handle.close() }
+        if url.pathExtension.lowercased() == "cia" {
+            return isEncryptedCIA(handle)
+        }
+        return ncchIsEncrypted(handle, at: 0)
+    }
+
+    /// `no_crypto` (NCCH flags bit 2) clear means ExHeader/ExeFS/RomFS are still ciphertext.
+    private static func ncchIsEncrypted(_ handle: FileHandle, at offset: UInt64) -> Bool {
+        guard let header = read(handle, at: offset, count: 0x200), header.count == 0x200 else { return false }
+        let magic = header.subdata(in: 0x100..<0x104)
+        if magic == Data("NCSD".utf8) {
+            // Only the file start is an NCSD. Partition 0 holds the game NCCH.
+            guard offset == 0 else { return false }
+            let partition = UInt64(u32LE(header, 0x120)) * 0x200
+            guard partition != 0 else { return false }
+            return ncchIsEncrypted(handle, at: partition)
+        }
+        guard magic == Data("NCCH".utf8) else { return false }
+        return (header[0x18F] & 0x04) == 0
+    }
+
+    /// CIA content encryption (TMD type bit 0) or an inner NCCH that is still encrypted.
+    private static func isEncryptedCIA(_ handle: FileHandle) -> Bool {
+        guard let header = read(handle, at: 0, count: 0x2020), header.count == 0x2020 else { return false }
+        let headerSize = UInt64(u32LE(header, 0x00))
+        let certSize = UInt64(u32LE(header, 0x08))
+        let ticketSize = UInt64(u32LE(header, 0x0C))
+        let tmdSize = UInt64(u32LE(header, 0x10))
+        guard headerSize >= 0x20, tmdSize > 0 else { return false }
+
+        let certificateOffset = align64(headerSize)
+        let ticketOffset = align64(certificateOffset + certSize)
+        let tmdOffset = align64(ticketOffset + ticketSize)
+        guard let signature = read(handle, at: tmdOffset, count: 4), signature.count == 4 else { return false }
+        let signatureSize: UInt64
+        switch u32BE(signature, 0) {
+        case 0x10000, 0x10003: signatureSize = 0x200
+        case 0x10001, 0x10004: signatureSize = 0x100
+        case 0x10002, 0x10005: signatureSize = 0x3C
+        default: return false
+        }
+        let body = align64(4 + signatureSize)
+        guard let countData = read(handle, at: tmdOffset + body + 0x9E, count: 2), countData.count == 2 else { return false }
+        let contentCount = Int(u16BE(countData, 0))
+        // Retail titles have a handful of contents. A huge count is a bad header, not an encrypted ROM.
+        guard contentCount > 0, contentCount <= 256 else { return false }
+        let chunksOffset = tmdOffset + body + 0x9C4
+        let chunksSize = contentCount * 0x30
+        guard chunksOffset + UInt64(chunksSize) <= tmdOffset + tmdSize,
+              let chunks = read(handle, at: chunksOffset, count: chunksSize),
+              chunks.count == chunksSize else { return false }
+
+        var contentOffset = align64(tmdOffset + tmdSize)
+        for index in 0..<contentCount {
+            let base = index * 0x30
+            let contentIndex = Int(u16BE(chunks, base + 4))
+            let type = u16BE(chunks, base + 6)
+            let size = u64BE(chunks, base + 8)
+            if ciaContains(header, contentIndex), (type & 1) != 0 {
+                return true
+            }
+            // Absent slots contribute no bytes, matching CIAContainer::GetContentOffset.
+            let slotSize = ciaContains(header, index) ? size : 0
+            if slotSize > 0, ncchIsEncrypted(handle, at: contentOffset) {
+                return true
+            }
+            contentOffset += slotSize
+        }
+        return false
+    }
+
+    /// CIA `content_present`: index 0 is the high bit of the first byte.
+    private static func ciaContains(_ header: Data, _ index: Int) -> Bool {
+        guard index >= 0, index < 0x10000 else { return false }
+        let byte = header[0x20 + (index >> 3)]
+        return (byte & UInt8(0x80 >> (index & 7))) != 0
+    }
+
+    private static func align64(_ value: UInt64) -> UInt64 {
+        (value + 0x3F) & ~0x3F
+    }
+
+    private static func read(_ handle: FileHandle, at offset: UInt64, count: Int) -> Data? {
+        guard count > 0 else { return Data() }
+        do {
+            try handle.seek(toOffset: offset)
+            return try handle.read(upToCount: count)
+        } catch {
+            return nil
+        }
+    }
+
+    private static func u16BE(_ data: Data, _ offset: Int) -> UInt16 {
+        (UInt16(data[offset]) << 8) | UInt16(data[offset + 1])
+    }
+
+    private static func u32LE(_ data: Data, _ offset: Int) -> UInt32 {
+        UInt32(data[offset])
+            | (UInt32(data[offset + 1]) << 8)
+            | (UInt32(data[offset + 2]) << 16)
+            | (UInt32(data[offset + 3]) << 24)
+    }
+
+    private static func u32BE(_ data: Data, _ offset: Int) -> UInt32 {
+        (UInt32(data[offset]) << 24)
+            | (UInt32(data[offset + 1]) << 16)
+            | (UInt32(data[offset + 2]) << 8)
+            | UInt32(data[offset + 3])
+    }
+
+    private static func u64BE(_ data: Data, _ offset: Int) -> UInt64 {
+        var value: UInt64 = 0
+        for byte in data[offset..<(offset + 8)] {
+            value = (value << 8) | UInt64(byte)
+        }
+        return value
+    }
+    
+    static func getCiaContentPath(identifier: UInt64, isSdmc: Bool) -> String? {
+#if os(tvOS)
+        return LibretroCore.sharedInstance().azaharCIAContentPath(identifier: identifier, isSdmc: isSdmc)
+#elseif !SIMULATOR
+        return CitraCore.shared().getCIAContentPath(identifier: identifier, isSdmc: isSdmc)
+#else
+        return nil
+#endif
+    }
+    
+    static func getTitlePath(identifier: UInt64, isSdmc: Bool) -> String? {
+#if os(tvOS)
+        return LibretroCore.sharedInstance().azaharTitlePath(identifier: identifier, isSdmc: isSdmc)
+#elseif !SIMULATOR
+        return CitraCore.shared().getTitlePath(identifier: identifier, isSdmc: isSdmc)
+#else
+        return nil
+#endif
+    }
+    
+    enum CiaImportResult: UInt {
+        case success
+        case errorFailedToOpenFile
+        case errorFileNotFound
+        case errorAborted
+        case errorInvalid
+        case errorEncrypted
+        case unknown
+    }
+    
+    static func installCia(at url: URL) -> CiaImportResult {
+#if os(tvOS)
+        let status = LibretroCore.sharedInstance().installAzaharCIA(url.path)
+        return CiaImportResult(rawValue: status.rawValue) ?? .unknown
+#elseif !SIMULATOR
+        let status = CitraCore.shared().importGame(at: url)
+        return CiaImportResult(rawValue: status.rawValue) ?? .unknown
+#else
+        return .unknown
+#endif
+    }
+    
+    struct CiaInfo {
+        var identifier: UInt64
+        var contentPath: String?
+        var titlePath: String?
+    }
+    
+    static func getCiaInfo(url: URL, isSdmc: Bool) -> CiaInfo {
+#if os(tvOS)
+        let ciaInfo = LibretroCore.sharedInstance().azaharCIAInfo(path: url.path, isSdmc: isSdmc)
+        return CiaInfo(identifier: ciaInfo.identifier, contentPath: ciaInfo.contentPath, titlePath: ciaInfo.titlePath)
+#elseif !SIMULATOR
+        let ciaInfo = CitraCore.shared().getCIAInfo(url: url, isSdmc: isSdmc)
+        return CiaInfo(identifier: ciaInfo.identifier, contentPath: ciaInfo.contentPath, titlePath: ciaInfo.titlePath)
+#else
+        return CiaInfo(identifier: 0)
+#endif
+    }
+    
+    struct GameInfo {
+        var identifier: UInt64
+        var regions: String
+        var title: String
+    }
+    
+    static func getGameInfo(for url: URL) -> GameInfo? {
+#if os(tvOS)
+        if let info = LibretroCore.sharedInstance().azaharGameInfo(path: url.path) {
+            return GameInfo(identifier: info.identifier, regions: info.regions, title: info.title)
+        }
+        return nil
+#elseif !SIMULATOR
+        if let citraGameInfo = CitraCore.shared().information(for: url) {
+            return GameInfo(identifier: citraGameInfo.identifier, regions: citraGameInfo.regions, title: citraGameInfo.title)
+        }
+        return nil
+#else
+        return nil
+#endif
+    }
 }
 
 class ThreeDSEmulatorBridge : EmulatorBridgeBase {
     
     static let shared = ThreeDSEmulatorBridge()
+#if !SIMULATOR && !os(tvOS)
     private let citraCore = CitraCore.shared()
-    
+#endif
     private var enableControl = false
     
     private var thumbstickPosition: CGPoint = .zero
@@ -242,17 +500,22 @@ class ThreeDSEmulatorBridge : EmulatorBridgeBase {
     private var isAdvancedMode: Bool = false
     
     func setSimBlowing(start: Bool) {
+#if !SIMULATOR && !os(tvOS)
         citraCore.setSimBlowing(start: start)
+#endif
     }
 
     /// 0=portrait, 1=landscapeLeft, 2=upside down, 3=landscapeRight.
     func setMotionRotation(_ rotation: Int) {
+#if !SIMULATOR && !os(tvOS)
         citraCore.setMotionRotation(rotation)
+#endif
     }
 
     func applyCurrentMotionRotation(
         _ orientation: UIInterfaceOrientation = UIDevice.currentOrientation
     ) {
+#if !SIMULATOR && !os(tvOS)
         switch orientation {
         case .portrait:
             citraCore.setMotionRotation(0)
@@ -265,28 +528,40 @@ class ThreeDSEmulatorBridge : EmulatorBridgeBase {
         default:
             citraCore.setMotionRotation(3)
         }
+#endif
     }
 
     func setFrameLimit(_ limit: UInt16) {
+#if !SIMULATOR && !os(tvOS)
         citraCore.setFrameLimit(limit)
+#endif
     }
     
     func jumpToHome() {
+#if !SIMULATOR && !os(tvOS)
         citraCore.jumpToHome()
+#endif
     }
     
     func loadAmiibo(path: String) {
+#if !SIMULATOR && !os(tvOS)
         citraCore.loadAmiibo(path: path)
+#endif
     }
     
     func isAmiiboSearching() -> Bool {
+#if !SIMULATOR && !os(tvOS)
         return citraCore.isSearchingAmiibo()
+#else
+        return false
+#endif
     }
     
     func setResolution(resolution: GameOption.Resolution) {
         updateConfig(["ManicEMU.resolutionFactor": resolution.rawValue])
     }
     
+#if !SIMULATOR && !os(tvOS)
     func openKeyboardAction(_ action: ((CitraKeyboardConfig) -> Void)? = nil) {
         CitraCore.openKeyboardAction = { config in
             guard let action else { return }
@@ -299,6 +574,7 @@ class ThreeDSEmulatorBridge : EmulatorBridgeBase {
             }
         }
     }
+#endif
     
     func start(withGameURL gameURL: URL,
                metalView: MTKView,
@@ -312,6 +588,7 @@ class ThreeDSEmulatorBridge : EmulatorBridgeBase {
                language: Int = -1,
                renderRightEye: Bool = false,
                advancedMode: Bool = Settings.defalut.threeDSAdvancedSettingMode) {
+#if !SIMULATOR && !os(tvOS)
         self.topRect = topRect
         self.bottomRect = bottomRect
         self.gameURL = gameURL
@@ -370,60 +647,87 @@ class ThreeDSEmulatorBridge : EmulatorBridgeBase {
             self.citraCore.orientationChange(with: UIDevice.currentOrientation, using: metalView)
             self.enableControl = true
         }
+#endif
     }
     
     func destory() {
+#if !SIMULATOR && !os(tvOS)
         citraCore.deallocateVulkanLibrary()
         citraCore.deallocateMetalLayers()
+#endif
     }
     
     override func stop() {
+#if !SIMULATOR && !os(tvOS)
         citraCore.stop()
+#endif
     }
     
     override func pause() {
+#if !SIMULATOR && !os(tvOS)
         if citraCore.stopped() {
             return
         }
         if !citraCore.isPaused() {
             citraCore.pausePlay(false)
         }
+#endif
     }
     
     var isPaused: Bool {
+#if !SIMULATOR && !os(tvOS)
         citraCore.isPaused()
+#else
+        return false
+#endif
     }
     
     override func resume() {
+#if !SIMULATOR && !os(tvOS)
         if citraCore.stopped() {
             return
         }
         if citraCore.isPaused() {
             citraCore.pausePlay(true)
         }
+#endif
     }
     
     var saveStateCount: Int {
+#if !SIMULATOR && !os(tvOS)
         return citraCore.saveStateCount
+#else
+        return 0
+#endif
     }
     
     func addSaveState(fileUrl: URL, slot: UInt32) {
+#if !SIMULATOR && !os(tvOS)
         if let path = citraCore.saveStatePathForRunningGame(slot: slot) {
             try? FileManager.safeCopyItem(at: fileUrl, to: URL(fileURLWithPath: path), shouldReplace: true)
         }
+#endif
     }
     
     func saveState() -> (isSuccess: Bool, path: String) {
+#if !SIMULATOR && !os(tvOS)
         let state = citraCore.saveState()
         return (state.isSuccess, state.path)
+#else
+        return (false, "")
+#endif
     }
     
     @discardableResult func loadState(_ slot: UInt32? = nil) -> Bool {
+#if !SIMULATOR && !os(tvOS)
         if let slot {
             return citraCore.loadState(slot)
         } else {
             return citraCore.loadState()
         }
+#else
+        return false
+#endif
     }
     
     func enableVolume() {
@@ -434,7 +738,7 @@ class ThreeDSEmulatorBridge : EmulatorBridgeBase {
         updateConfig(["ManicEMU.audioMuted": true])
     }
     
-    
+#if !SIMULATOR && !os(tvOS)
     func gameInputToCoreInput(gameInput: ThreeDSGameInput) -> CitraVirtualControllerButtonType {
         if gameInput == .a { return .A }
         else if gameInput == .b { return .B }
@@ -452,8 +756,10 @@ class ThreeDSEmulatorBridge : EmulatorBridgeBase {
         else if gameInput == .r1 { return .triggerR }
         else { return .debug }
     }
+#endif
     
     override func activateInput(_ input: Int, value: Double, playerIndex: Int) {
+#if !SIMULATOR && !os(tvOS)
         guard enableControl else { return }
         /**
          摇杆坐标
@@ -504,9 +810,11 @@ class ThreeDSEmulatorBridge : EmulatorBridgeBase {
             }
             
         }
+#endif
     }
     
     override func deactivateInput(_ input: Int, playerIndex: Int) {
+#if !SIMULATOR && !os(tvOS)
         guard enableControl else { return }
         if input == ThreeDSGameInput.leftThumbstickUp || input == ThreeDSGameInput.leftThumbstickDown {
             thumbstickPosition.y = 0
@@ -532,9 +840,11 @@ class ThreeDSEmulatorBridge : EmulatorBridgeBase {
                 }
             }
         }
+#endif
     }
     
     func updateViews(topRect: CGRect, bottomRect: CGRect, isAirPlay: Bool = false) {
+#if !SIMULATOR && !os(tvOS)
         self.topRect = topRect
         self.bottomRect = bottomRect
         updateConfig(buildLayoutConfig())
@@ -543,13 +853,17 @@ class ThreeDSEmulatorBridge : EmulatorBridgeBase {
                 self.citraCore.orientationChange(with: isAirPlay ? .landscapeLeft : UIDevice.currentOrientation, using: metalView)
             }
         }
+#endif
     }
     
     func reload() {
+#if !SIMULATOR && !os(tvOS)
         citraCore.reset()
+#endif
     }
 
     func updateConfig(_ updates: [String: Any] = [:]) {
+#if !SIMULATOR && !os(tvOS)
         var defaultConfigs: [String: Any]
         switch Settings.defalut.threeDSMode {
         case .performance:
@@ -582,6 +896,7 @@ class ThreeDSEmulatorBridge : EmulatorBridgeBase {
         }
         UserDefaults.standard.synchronize()
         citraCore.updateSettings(advancedMode: isAdvancedMode)
+#endif
     }
     
     private func buildLayoutConfig() -> [String: Any] {

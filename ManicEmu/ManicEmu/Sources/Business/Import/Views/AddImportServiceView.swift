@@ -18,9 +18,11 @@ class AddImportServiceView: BaseView {
                                                                  titleIcon: .symbol(.cloud))
         navigation.enableClose = false
         var sections = [ASListPage.Section]()
-        sections.append(.init(cells: cloudServices.map({ ASListPage.Cell.iconTitleChevronCell(icon: .image($0.iconImage), title: $0.title) }),
-                              header: .defaultHeader(title: R.string.localizable.importAddCloudServiceTitle()),
-                              decoration: .init(style: .primary)))
+        if !cloudServices.isEmpty {
+            sections.append(.init(cells: cloudServices.map({ ASListPage.Cell.iconTitleChevronCell(icon: .image($0.iconImage), title: $0.title) }),
+                                  header: .defaultHeader(title: R.string.localizable.importAddCloudServiceTitle()),
+                                  decoration: .init(style: .primary)))
+        }
         
         sections.append(.init(cells: LanServices.map({ ASListPage.Cell.iconTitleChevronCell(icon: .image($0.iconImage), title: $0.title) }),
                               header: .defaultHeader(title: R.string.localizable.importAddLanServiceTitle()),
@@ -29,22 +31,23 @@ class AddImportServiceView: BaseView {
         let view = ASListPageView(.init(navigation: navigation,
                                         sections: sections,
                                         backgroundColor: .clear,
-                                        pageInsets: .insets(top: R.Size.ContentInsetTop),
-                                        enableSafeAreaLeftInsets: true,
-                                        enableSafeAreaRightInsets: true))
+                                        pageInsets: .insets(top: R.Size.ContentInsetTop(window: hostingWindow)),
+                                        enableSafeAreaLeftInsets: UIDevice.isPhoneDuo ? false : true,
+                                        enableSafeAreaRightInsets: UIDevice.isPhoneDuo ? false : true))
         
         view.didActionOccurred = { [weak self] action in
             guard let self else { return }
             if let indexPath = action.normalItemValue?.indexPath {
                 if !PurchaseManager.isMember {
-                    topViewController()?.present(PurchaseViewController(featuresType: .import), animated: true)
+                    topViewController(in: self.hostingWindowScene)?.present(PurchaseViewController(featuresType: .import), animated: true)
                     return
                 }
                 let service: ImportService
-                if indexPath.section == 0 {
+                let lanSection = cloudServices.isEmpty ? 0 : 1
+                if indexPath.section == 0, !cloudServices.isEmpty {
                     service = cloudServices[indexPath.row]
-                    CloudDriveConnetor.shard.connect(service: service)
-                } else if indexPath.section == 1 {
+                    CloudDriveConnetor.shard.connect(service: service, in: self.hostingWindowScene)
+                } else if indexPath.section == lanSection {
                     service = LanServices[indexPath.row]
                     LanServiceEditView.show(serviceType: service.type, successHandler: { [weak self] in
                         guard let self = self else { return }
@@ -59,6 +62,10 @@ class AddImportServiceView: BaseView {
     
     private var cloudServices: [ImportService] = {
         var services: [ImportService] = []
+        #if os(tvOS)
+        // OAuth cloud drives need a web login, which Apple TV does not offer.
+        return services
+        #endif
         services.append(ImportService.genService(type: .googledrive))
         services.append(ImportService.genService(type: .dropbox))
         services.append(ImportService.genService(type: .onedrive))
@@ -71,6 +78,7 @@ class AddImportServiceView: BaseView {
         var services: [ImportService] = []
         services.append(ImportService.genService(type: .webdav))
         services.append(ImportService.genService(type: .samba))
+        services.append(ImportService.genService(type: .romm))
         return services
     }()
     

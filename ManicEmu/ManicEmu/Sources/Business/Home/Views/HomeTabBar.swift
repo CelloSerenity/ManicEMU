@@ -11,6 +11,11 @@ import UIKit
 
 ///主页面的tabbar
 class HomeTabBar: BaseView {
+    enum Orientation {
+        case landscape
+        case portrait
+    }
+    
     /// 实现一个视图 拥有点击和非点击状态
     private class BarView: BaseView {
         var isSelected: Bool {
@@ -31,6 +36,7 @@ class HomeTabBar: BaseView {
         private let titleLabel = ASLabelView()
         private let normalSymbol: ASIcon
         private let selectedSymbol: ASIcon
+        private var orientation: Orientation = .landscape
         
         init(frame: CGRect, isSelected: Bool = false, normalSymbol: ASIcon, selectedSymbol: ASIcon, title: String) {
             self.isSelected = isSelected
@@ -46,7 +52,7 @@ class HomeTabBar: BaseView {
             titleLabel.alpha = isSelected ? 1 : 0
             
             enablePressEffect = true
-            enableFocusEffects = false
+            focusEffectStyle = .none
             
             let contentView = UIView()
             contentView.addSubviews([symbolView, titleLabel])
@@ -64,8 +70,30 @@ class HomeTabBar: BaseView {
             fatalError("init(coder:) has not been implemented")
         }
         
+        /// Portrait hides the title. Landscape keeps the selected title visible.
+        func apply(orientation: Orientation) {
+            self.orientation = orientation
+            titleLabel.isHidden = orientation == .portrait
+            if orientation == .landscape, isSelected {
+                UIView.normalAnimate { [weak self] in
+                    self?.titleLabel.alpha = 1
+                }
+            } else {
+                titleLabel.alpha = 0
+            }
+            titleLabel.snp.remakeConstraints { make in
+                if orientation == .portrait {
+                    make.center.equalToSuperview()
+                    make.size.equalTo(CGSize.zero)
+                } else {
+                    make.trailing.centerY.equalToSuperview()
+                }
+            }
+            symbolView.snp.remakeConstraints { makeSymbolViewConstraints(make: $0, isSelected: isSelected) }
+        }
+        
         private func updateViews(isSelected: Bool) {
-            if isSelected {
+            if orientation == .landscape, isSelected {
                 UIView.normalAnimate { [weak self] in
                     self?.titleLabel.alpha = 1
                 }
@@ -81,8 +109,12 @@ class HomeTabBar: BaseView {
         }
         
         private func makeSymbolViewConstraints(make: ConstraintMaker, isSelected: Bool) {
-            make.leading.centerY.equalToSuperview()
             make.size.equalTo(R.Size.IconSizeMedium)
+            if orientation == .portrait {
+                make.edges.equalToSuperview()
+                return
+            }
+            make.leading.centerY.equalToSuperview()
             if isSelected {
                 make.trailing.equalTo(titleLabel.snp.leading).offset(-R.Size.ContentSpaceTiny)
             } else {
@@ -156,54 +188,34 @@ class HomeTabBar: BaseView {
     }()
     
     
-    /// 选中状态更改回调
+    /// Called when the selected tab changes.
     var selectionChange: ((BarSelection) -> Void)?
 
     private weak var focusedBar: BarView?
     private weak var lastFocusedBar: BarView?
     
-    /// 当前的选中状态 修改此值会回调selectionChange
-    var currentSelection: BarSelection = .games {
-        willSet {
-            if newValue != currentSelection { //切换tab
-                //反选上一次的tab
-                var barView: BarView
-                switch currentSelection {
-                case .games:
-                    barView = gamesBar
-                case .imports:
-                    barView = importBar
-                case .settings:
-                    barView = settingsBar
-                }
-                barView.isSelected = false
-                
-                //选择新tab
-                switch newValue {
-                case .games:
-                    barView = gamesBar
-                case .imports:
-                    barView = importBar
-                case .settings:
-                    barView = settingsBar
-                }
-                barView.isSelected = true
-                
-                //更新约束和动画
-                updateViewsConstraints()
-                UIView.springAnimate { [weak self] in
-                    self?.layoutIfNeeded()
-                }
-                UIDevice.generateHaptic()
-            }
-        }
+    private var storedSelection: BarSelection = .games
+    
+    /// Selected tab. Assigning the same value still notifies `selectionChange`.
+    var currentSelection: BarSelection {
+        get { storedSelection }
+        set { applySelection(newValue) }
+    }
+    
+    /// Rebuilt from the current selection, so assigning the same or opposite value stays consistent.
+    var orientation: Orientation {
         didSet {
-            selectionChange?(currentSelection)
+            guard oldValue != orientation else { return }
+            applyOrientation()
         }
     }
     
-    override init(frame: CGRect) {
-        super.init(frame: frame)
+    /// False after a portrait rebuild, so the next landscape pass installs fresh constraints.
+    private var usesLandscapeConstraints = false
+    
+    init(orientation: Orientation = .landscape) {
+        self.orientation = orientation
+        super.init(frame: .zero)
         self.backgroundColor = .clear
         self.layer.cornerRadius = R.Size.HomeTabBarSize.height/2
         if #available(iOS 26.0, tvOS 26.0, *) {
@@ -230,6 +242,11 @@ class HomeTabBar: BaseView {
         }
         
         addSubviews([indicatorView, gamesBar, importBar, settingsBar])
+        if orientation == .portrait {
+            gamesBar.apply(orientation: .portrait)
+            importBar.apply(orientation: .portrait)
+            settingsBar.apply(orientation: .portrait)
+        }
         updateViewsConstraints(isInit: true)
         gamesBar.addTapGesture { [weak self] gesture in
             self?.currentSelection = .games
@@ -252,6 +269,64 @@ class HomeTabBar: BaseView {
             self?.currentSelection = .settings
             return true
         }
+        let onFocusChange: (Bool)->Void = { [weak self] focused in
+            if focused {
+                self?.indicatorView.layerBorderColor = R.Color.FocusColor.forceStyle(UIDevice.isDarkMode ? .light : .dark)
+                self?.indicatorView.layerBorderWidth = sizeScaled(3)
+            } else {
+                self?.indicatorView.layerBorderColor = .clear
+                self?.indicatorView.layerBorderWidth = 0
+            }
+        }
+        gamesBar.onFocusChange = onFocusChange
+        importBar.onFocusChange = onFocusChange
+        settingsBar.onFocusChange = onFocusChange
+        #if os(tvOS)
+        // The system focus engine moves between the bars themselves; the bar is not a focus level there.
+        [gamesBar, importBar, settingsBar].forEach { $0.isFocusable = true }
+        importBar.isHidden = hidesImportTab
+        if hidesImportTab {
+            importBar.isFocusable = false
+            importBar.isUserInteractionEnabled = false
+        }
+        #endif
+    }
+    
+    /// Transfer mode has no Import page, so that selection is ignored.
+    private func applySelection(_ newValue: BarSelection) {
+        if newValue == .imports && hidesImportTab {
+            return
+        }
+        if newValue != storedSelection {
+            barView(for: storedSelection).isSelected = false
+            barView(for: newValue).isSelected = true
+            storedSelection = newValue
+            updateViewsConstraints()
+            UIView.springAnimate { [weak self] in
+                self?.layoutIfNeeded()
+            }
+            UIDevice.generateHaptic()
+        }
+        selectionChange?(storedSelection)
+    }
+    
+    /// Transfer mode on Apple TV mirrors the iPhone library, so Import does not exist there.
+    static var allowsImport: Bool {
+        #if os(tvOS)
+        return TVStorage.shared.currentMode?.isTransfer != true
+        #else
+        return true
+        #endif
+    }
+    
+    private var hidesImportTab: Bool { !Self.allowsImport }
+    
+    /// Landscape bar width: the selected tab takes half, the others a quarter each.
+    private func landscapeWidth(for bar: BarView, contentWidth: CGFloat) -> CGFloat {
+        if hidesImportTab {
+            return bar === importBar ? 0 : contentWidth / 2
+        }
+        return bar.isSelected ? contentWidth / 2 : contentWidth / 4
     }
     
     override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
@@ -273,45 +348,103 @@ class HomeTabBar: BaseView {
         super.layoutSubviews()
     }
     
+    private func applyOrientation() {
+        gamesBar.apply(orientation: orientation)
+        importBar.apply(orientation: orientation)
+        settingsBar.apply(orientation: orientation)
+        updateViewsConstraints()
+        UIView.springAnimate { [weak self] in
+            self?.layoutIfNeeded()
+        }
+    }
+    
     private func updateViewsConstraints(isInit: Bool = false) {
+        if orientation == .portrait {
+            usesLandscapeConstraints = false
+            updatePortraitConstraints()
+            return
+        }
+        if isInit || !usesLandscapeConstraints {
+            installLandscapeConstraints()
+            usesLandscapeConstraints = true
+            // Initial install matches the games-selected spacing. Re-apply when another tab is selected.
+            if !isInit {
+                updateLandscapeConstraints()
+            }
+            return
+        }
+        updateLandscapeConstraints()
+    }
+    
+    private func updatePortraitConstraints() {
+        let bars = [gamesBar, importBar, settingsBar]
+        let spacing = R.Size.ContentSpaceSmall
+        for (index, bar) in bars.enumerated() {
+            bar.snp.remakeConstraints { make in
+                make.leading.equalToSuperview().offset(spacing)
+                make.trailing.equalToSuperview().offset(-spacing)
+                if index == 0 {
+                    make.top.equalToSuperview().offset(spacing)
+                } else {
+                    make.top.equalTo(bars[index - 1].snp.bottom).offset(spacing)
+                    make.height.equalTo(bars[0])
+                }
+                if index == bars.count - 1 {
+                    make.bottom.equalToSuperview().offset(-spacing)
+                }
+            }
+        }
+        indicatorView.layerCornerRadius = R.Size.ItemHeightTiny / 2
+        indicatorView.snp.remakeConstraints { make in
+            guard let selected = bars.first(where: \.isSelected) else { return }
+            make.center.equalTo(selected)
+            make.width.height.equalTo(R.Size.ItemHeightTiny)
+        }
+    }
+    
+    private func installLandscapeConstraints() {
         let contentWidth = R.Size.HomeTabBarSize.width - 3*R.Size.ContentSpaceSmall
-        let selectedBarConstraintsWidth = contentWidth * 1/2
-        let unselectedBarConstraintsWidth = contentWidth * 1/4
         
         func makeWidthConstraints(_ make: ConstraintMaker, _ bar: BarView) {
-            make.width.equalTo(bar.isSelected ? selectedBarConstraintsWidth : unselectedBarConstraintsWidth)
+            make.width.equalTo(landscapeWidth(for: bar, contentWidth: contentWidth))
         }
         
-        if isInit {
-            let temp = [gamesBar, importBar, settingsBar]
-            for (index, view) in temp.enumerated() {
-                view.snp.makeConstraints { make in
-                    if index == 0 {
-                        make.leading.equalToSuperview().offset(R.Size.ContentSpaceSmall)
-                    } else {
-                        make.leading.equalTo(temp[index-1].snp.trailing).offset(index == 1 ? R.Size.ContentSpaceSmall*1.5 : 0)
-                    }
-                    make.top.bottom.equalToSuperview()
-                    if index == temp.count - 1 {
-                        make.trailing.equalToSuperview().offset(-R.Size.ContentSpaceSmall*0.5)
-                    } else {
-                        makeWidthConstraints(make, view)
-                    }
+        let temp = [gamesBar, importBar, settingsBar]
+        for (index, view) in temp.enumerated() {
+            view.snp.remakeConstraints { make in
+                if index == 0 {
+                    make.leading.equalToSuperview().offset(R.Size.ContentSpaceSmall)
+                } else {
+                    make.leading.equalTo(temp[index-1].snp.trailing).offset(index == 1 ? R.Size.ContentSpaceSmall*1.5 : 0)
+                }
+                make.top.bottom.equalToSuperview()
+                if index == temp.count - 1 {
+                    make.trailing.equalToSuperview().offset(-R.Size.ContentSpaceSmall*0.5)
+                } else {
+                    makeWidthConstraints(make, view)
                 }
             }
-            
-            indicatorView.snp.makeConstraints { make in
-                make.centerY.equalToSuperview()
-                make.height.equalTo(R.Size.ItemHeightTiny)
-                if let view = [gamesBar, importBar, settingsBar].filter({ $0.isSelected }).first {
-                    make.centerX.equalTo(view)
-                    make.width.equalTo(view)
-                }
-                
+        }
+        
+        indicatorView.layerCornerRadius = R.Size.ItemHeightTiny / 2
+        indicatorView.snp.remakeConstraints { make in
+            make.centerY.equalToSuperview()
+            make.height.equalTo(R.Size.ItemHeightTiny)
+            if let view = [gamesBar, importBar, settingsBar].filter({ $0.isSelected }).first {
+                make.centerX.equalTo(view)
+                make.width.equalTo(view)
             }
-            
-        } else {
-            if gamesBar.isSelected {
+        }
+    }
+    
+    private func updateLandscapeConstraints() {
+        let contentWidth = R.Size.HomeTabBarSize.width - 3*R.Size.ContentSpaceSmall
+        
+        func makeWidthConstraints(_ make: ConstraintMaker, _ bar: BarView) {
+            make.width.equalTo(landscapeWidth(for: bar, contentWidth: contentWidth))
+        }
+        
+        if gamesBar.isSelected {
                 gamesBar.snp.updateConstraints { make in
                     make.leading.equalToSuperview().offset(R.Size.ContentSpaceSmall)
                 }
@@ -360,6 +493,27 @@ class HomeTabBar: BaseView {
                 }
                 
             }
+    }
+    
+    func nextSelection() {
+        switch currentSelection {
+        case .games:
+            currentSelection = hidesImportTab ? .settings : .imports
+        case .imports:
+            currentSelection = .settings
+        case .settings:
+            currentSelection = .games
+        }
+    }
+    
+    func previousSelection() {
+        switch currentSelection {
+        case .games:
+            currentSelection = .settings
+        case .imports:
+            currentSelection = .games
+        case .settings:
+            currentSelection = hidesImportTab ? .games : .imports
         }
     }
 }
@@ -415,7 +569,9 @@ extension HomeTabBar: FocusContainer {
 }
 
 extension HomeTabBar {
-    private var orderedBars: [BarView] { [gamesBar, importBar, settingsBar] }
+    private var orderedBars: [BarView] {
+        hidesImportTab ? [gamesBar, settingsBar] : [gamesBar, importBar, settingsBar]
+    }
 
     private func barView(for selection: BarSelection) -> BarView {
         switch selection {

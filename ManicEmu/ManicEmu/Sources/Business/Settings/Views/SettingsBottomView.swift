@@ -36,7 +36,7 @@ class SettingsBottomView: BaseView {
             make.top.bottom.equalToSuperview()
         }
         supportUsView.enablePressEffect = true
-        supportUsView.enableFocusEffects = false
+        supportUsView.focusEffectStyle = .roundCorner
         supportUsView.addTapGesture { gesture in
             UIApplication.shared.open(R.URLs.Donate)
         }
@@ -47,7 +47,7 @@ class SettingsBottomView: BaseView {
         addSubview(rateUsView)
         rateUsView.snp.makeConstraints { make in
             make.leading.trailing.equalToSuperview()
-            make.height.equalTo(100)
+            make.height.equalTo(sizeScaled(100))
 #if SIDE_LOAD
             make.top.equalTo(supportUsContainer.snp.bottom).offset(R.Size.ContentSpaceMedium)
 #else

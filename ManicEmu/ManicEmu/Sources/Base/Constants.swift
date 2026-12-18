@@ -9,6 +9,21 @@
 
 import UIKit
 import RealmSwift
+import ProHUD
+
+// tvOS shows UI at ~10 feet, so iOS-sized metrics are scaled up.
+// Internal so the tvOS asset scaler uses the same factor as layout.
+#if os(tvOS)
+let sizeScale: CGFloat = 1.5
+#else
+let sizeScale: CGFloat = 1.0
+#endif
+
+func sizeScaled<T: BinaryFloatingPoint>(_ value: T) -> T { value * T(sizeScale) }
+
+func sizeScaled(_ size: CGSize) -> CGSize {
+    CGSize(width: size.width * sizeScale, height: size.height * sizeScale)
+}
 
 extension _R {
     var Size: _Size.Type { _Size.self }
@@ -29,20 +44,25 @@ extension _R {
 extension _R {
     struct _Size {
         //系统常用尺寸
-        static var WindowSize: CGSize { UIWindow.applicationWindow?.bounds.size ?? .zero }
-        static var WindowWidth: CGFloat { WindowSize.width }
-        static var WindowHeight: CGFloat { WindowSize.height }
-        static var SafeArea: UIEdgeInsets { UIWindow.applicationWindow?.safeAreaInsets ?? .zero}
-        static var TopWindowSafeArea: UIEdgeInsets { UIWindow.topWindow?.safeAreaInsets ?? .zero}
-        static var PresentationTop: CGFloat { UIDevice.isPhone ? (UIDevice.hasNotch ? 69 : 40) : 0 }
+        static var ApplicationWindowSize: CGSize { UIWindow.applicationWindow?.bounds.size ?? .zero }
+        static var PresentationTop: CGFloat { UIDevice.isPhone ? ((UIDevice.hasNotch || UIDevice.hasDynamicIsland) ? 69 : 40) : 0 }
         
         ///符号图标size 18
-        static let SymbolSize = 18.0
+        static let SymbolSize = sizeScaled(18.0)
         
         ///HomeTabBarSize 300x60
-        static let HomeTabBarSize = CGSize(width: 300, height: ItemHeightLarge)
-        /// 侧边视图宽度
-        static let SideMenuWidth = UIDevice.isPhone ? WindowSize.minDimension * 0.874 : 300
+        static let HomeTabBarSize = CGSize(width: sizeScaled(300), height: ItemHeightLarge)
+        static let HomeTabBarSizeVertical = CGSize(width: ItemHeightLarge, height: sizeScaled(240))
+        
+        static func SideMenuWidth(window: UIWindow?) -> CGFloat {
+            let windowSize = (window ?? UIWindow.applicationWindow)?.size ?? R.Size.ApplicationWindowSize
+#if os(tvOS)
+            return windowSize.minDimension * 0.5
+#else
+            return (UIDevice.isPhone && !UIDevice.isPhoneDuoInnerFullScreen) ? windowSize.minDimension * 0.874 : 300
+#endif
+            
+        }
         /// 游戏封面宽高比 默认1:1
         static func GameCoverRatio(gameType: GameType, ignoreForceSquare: Bool = false) -> CGFloat {
             if R.Style.GameCoverForceSquare && !ignoreForceSquare {
@@ -81,8 +101,13 @@ extension _R {
                 case .ps2: return 0.711
                 case .ngc, .wii: return 0.706
                 case .ngp, .ngpc: return 0.8594
+                case .wsc: return 0.6799
+                case .ws: return 0.8063
                 case .c64: return 0.7146
                 case .amiga: return 0.7052
+                case .flash: return 1.375
+                case .wiiu: return 0.714
+                case .psv: return 0.7818
                 default: return 1.0
                 }
             case .style2:
@@ -92,22 +117,45 @@ extension _R {
             }
         }
         ///游戏列表选中状态外边缘 6.0
-        static let GamesListSelectionEdge = 6.0
+        static let GamesListSelectionEdge = sizeScaled(6.0)
         ///游戏封面最大尺寸 300pt 可能是600px或者900px
-        static let GameCoverMaxSize = 300.0
+        static let GameCoverMaxSize = sizeScaled(300.0)
         ///游戏名称最大长度 255
         static let GameNameMaxCount = 255
         
         ///CollectionView的top缩进
-        static var ContentInsetTop: CGFloat {
-            let safeArea = R.Size.SafeArea
-            return safeArea.top > 0 ? safeArea.top : R.Size.ContentSpaceLarge
+        static func ContentInsetTop(window: UIWindow?) -> CGFloat {
+            if #available(iOS 27.1, tvOS 27.1, *), DuoTabletopKit.isTabletopMode {
+                return R.Size.ContentSpaceMedium
+            }
+            if UIDevice.isPhoneDuoInnerFullScreen {
+                 return R.Size.ContentSpaceLarge
+            }
+            let safeAreaTop = (window ?? UIWindow.applicationWindow)?.safeAreaInsets.top ?? 0
+            if UIDevice.isPhoneDuo {
+                if UIDevice.isPhoneDuoOuter && (UIDevice.currentOrientation == .portrait || UIDevice.currentOrientation == .landscapeRight) {
+                    return 0
+                } else if UIDevice.isPhoneDuoSplitView {
+                    return 0
+                }
+            }
+            return safeAreaTop > 0 ? safeAreaTop : R.Size.ContentSpaceLarge
         }
         
         ///CollectionView的bottom缩进
-        static var ContentInsetBottom: CGFloat {
-            let safeArea = R.Size.SafeArea
-            return safeArea.bottom > 0 ? safeArea.bottom : R.Size.ContentSpaceLarge
+        static func ContentInsetBottom(window: UIWindow?) -> CGFloat {
+            if #available(iOS 27.1, tvOS 27.1, *), DuoTabletopKit.isTabletopMode {
+                return R.Size.ContentSpaceMedium
+            }
+            let safeAreaBottom = (window ?? UIWindow.applicationWindow)?.safeAreaInsets.bottom ?? 0
+            return safeAreaBottom > 0 ? safeAreaBottom : R.Size.ContentSpaceLarge
+        }
+        
+        static func ContentInsetBottomForSettingPage(showAsDetail: Bool) -> CGFloat {
+            if showAsDetail {
+                return R.Size.HomeTabBarSize.height + R.Size.ContentSpaceMedium
+            }
+            return 0
         }
         
         ///苹果图标默认尺寸
@@ -125,67 +173,67 @@ extension _R {
         
         //MARK Spacing
         ///24.0
-        static let ContentSpaceHuge = 24.0
+        static let ContentSpaceHuge = sizeScaled(24.0)
         ///20.0
-        static let ContentSpaceLarge = 20.0
+        static let ContentSpaceLarge = sizeScaled(20.0)
         ///16.0
-        static let ContentSpaceMedium = 16.0
+        static let ContentSpaceMedium = sizeScaled(16.0)
         ///12.0
-        static let ContentSpaceSmall = 12.0
+        static let ContentSpaceSmall = sizeScaled(12.0)
         ///8.0
-        static let ContentSpaceExtraSmall = 8.0
+        static let ContentSpaceExtraSmall = sizeScaled(8.0)
         ///6.0
-        static let ContentSpaceExtraExtraSmall = 6.0
+        static let ContentSpaceExtraExtraSmall = sizeScaled(6.0)
         ///4.0
-        static let ContentSpaceTiny = 4.0
+        static let ContentSpaceTiny = sizeScaled(4.0)
         ///2.0
-        static let ContentSpaceMicro = 2.0
+        static let ContentSpaceMicro = sizeScaled(2.0)
         
         //MARK: - Padding Size
         ///12.0
-        static let PaddingLarge = 12.0
+        static let PaddingLarge = sizeScaled(12.0)
         ///8.0
-        static let PaddingMedium = 8.0
+        static let PaddingMedium = sizeScaled(8.0)
         ///4.0
-        static let PaddingSmall = 4.0
+        static let PaddingSmall = sizeScaled(4.0)
         ///2.0
-        static let PaddingExtraSmall = 2.0
+        static let PaddingExtraSmall = sizeScaled(2.0)
         
         //MARK: - Button Size
         ///50.0
-        static let ButtonExtraLarge = 50.0
+        static let ButtonExtraLarge = sizeScaled(50.0)
         ///44.0
-        static let ButtonLarge = 44.0
+        static let ButtonLarge = sizeScaled(44.0)
         ///40.0
-        static let ButtonMedium = 40.0
+        static let ButtonMedium = sizeScaled(40.0)
         ///36.0
-        static let ButtonSmall = 36.0
+        static let ButtonSmall = sizeScaled(36.0)
         ///30.0
-        static let ButtonExtraSmall = 30.0
+        static let ButtonExtraSmall = sizeScaled(30.0)
         ///24.0
-        static let ButtonExtraExtraSmall = 24.0
+        static let ButtonExtraExtraSmall = sizeScaled(24.0)
         ///32x24
-        static let ButtonSizeExtraExtraSmall = CGSize(width: 32, height: 24)
+        static let ButtonSizeExtraExtraSmall = sizeScaled(CGSize(width: 32, height: 24))
         ///20x20 CheckButton RadioButton
-        static let ButtonSizeAccessory = CGSize(width: 20, height: 20)
+        static let ButtonSizeAccessory = sizeScaled(CGSize(width: 20, height: 20))
         ///horizontal: 8 vertical: 4
         static let ButtonInsets = UIEdgeInsets(horizontal: R.Size.ContentSpaceExtraSmall*2, vertical: R.Size.ContentSpaceTiny*2)
         ///327.0
-        static let ButtonMaxWidth = 327.0
+        static let ButtonMaxWidth = sizeScaled(327.0)
         
         //MARK: - Icon Size
         ///图标尺寸 76x76
-        static let IconSizeHuge = CGSize(76)
+        static let IconSizeHuge = sizeScaled(CGSize(76))
         ///图标尺寸 36x36
-        static let IconSizeExtraLarge = CGSize(36)
+        static let IconSizeExtraLarge = sizeScaled(CGSize(36))
         ///图标尺寸 30x30
-        static let IconSizeLarge = CGSize(30)
+        static let IconSizeLarge = sizeScaled(CGSize(30))
         ///24x24
-        static let IconSizeMedium = CGSize(24)
+        static let IconSizeMedium = sizeScaled(CGSize(24))
         ///图标尺寸 18x18
-        static let IconSizeSmall = CGSize(18)
+        static let IconSizeSmall = sizeScaled(CGSize(18))
         ///16x16
-        static let IconSizeExtraSmall = CGSize(16)
+        static let IconSizeExtraSmall = sizeScaled(CGSize(16))
         
         //MARK: - Border Size
         ///2.0
@@ -193,118 +241,149 @@ extension _R {
         
         //MARK: - Progress Size
         ///24.0
-        static let ProgressLarge = 24.0
+        static let ProgressLarge = sizeScaled(24.0)
         ///4.0
-        static let ProgressMedium = 4.0
+        static let ProgressMedium = sizeScaled(4.0)
         ///2.0
-        static let ProgressSmall = 2.0
+        static let ProgressSmall = sizeScaled(2.0)
         
         //MARK: - Icon Size
         ///20.0
-        static let IconMedium = 20.0
+        static let IconMedium = sizeScaled(20.0)
         static let LabelIconSizeToFontSizeRatio = 0.8
         static let ButtonIconSizeToFontSizeRatio = 0.725
         static let IconOffsetRatioInLabel = 0.125
         
         //MARK: - Min Touch Size
-        static let MinTouchAreaSize = 44.0
+        static let MinTouchAreaSize = sizeScaled(44.0)
         
         //MARK: - Keyboard
         ///150.0
-        static let KeyboardDistance = 150.0
+        static let KeyboardDistance = sizeScaled(150.0)
         
         //MARK: Header & Footer
         ///44.0
-        static let SupplementaryItemHeight = 44.0
+        static let SupplementaryItemHeight = sizeScaled(44.0)
         ///32.0
-        static let SupplementaryButtonHeight = 32.0
+        static let SupplementaryButtonHeight = sizeScaled(32.0)
         
         //MARK: - Navigation
         ///50.0
-        static let NavigationHeight = 50.0
+        static let NavigationHeight = sizeScaled(50.0)
         
         //MARK: - Cell
         ///60.0
-        static let CellHeight = 60.0
+        static let CellHeight = sizeScaled(60.0)
         
         //MARK: - Card
         ///154.0
-        static let CardHeight = 154.0
+        static let CardHeight = sizeScaled(154.0)
         
         //MARK: - Sheet
         static var SheetWindowMaxSize: CGSize {
-            if UIDevice.isPhone {
-                if UIDevice.isLandscape {
-                    return CGSize(width: WindowHeight, height: WindowHeight - SafeArea.vertical)
+            let window = proHUDWindow()
+            let windowSize = window?.size ?? R.Size.ApplicationWindowSize
+            if UIDevice.isPhone && !UIDevice.isPhoneDuoInnerFullScreen {
+                if windowSize.IsRelativelyWideRectangle {
+                    return CGSize(width: UIDevice.isPhoneDuo ? 375 : windowSize.height, height: windowSize.height - (window?.safeAreaInsets.vertical ?? 0))
                 } else {
-                    return CGSize(width: WindowWidth, height: WindowHeight - PresentationTop)
+                    return CGSize(width: windowSize.width, height: windowSize.height - PresentationTop)
                 }
-            } else if UIDevice.isPad {
-                if UIDevice.isLandscape {
-                    let height = WindowHeight * 0.9
-                    return CGSize(width: height*9/16, height: height)
+            } else if UIDevice.isPad || UIDevice.isTV || UIDevice.isPhoneDuoInnerFullScreen {
+                if windowSize.IsRelativelyWideRectangle {
+#if os(tvOS)
+                    let height = windowSize.height * 0.8
+                    let width = height*4/3
+#else
+                    let height = windowSize.height * 0.9
+                    let width = min(max(height*9/16, 375), windowSize.width * 0.9)
+#endif
+                    return CGSize(width: width, height: height)
                 } else {
-                    let width = WindowWidth*(UIDevice.isPadMini ? 0.65 : 0.5)
-                    return CGSize(width: width, height: width*16/9)
+                    let scale = UIDevice.isPhoneDuoInnerFullScreen ? 1.2 : 1.0
+                    let width = max(windowSize.width*(UIDevice.isPadMini ? 0.65 : 0.5), 375)
+                    let height = min(width*16/9, windowSize.height*0.9)
+                    return CGSize(width: width*scale, height: height*scale)
                 }
             }
-            return R.Size.WindowSize
+            return R.Size.ApplicationWindowSize
         }
         
         static var SheetWindowMinSize: CGSize {
             let size = SheetWindowMaxSize
-            return CGSize(width: size.width, height: 200)
+            return CGSize(width: size.width, height: sizeScaled(200))
         }
         
         static var SheetFullScreenForIpadLandscape: CGSize {
-            let width = WindowWidth*0.8
-            return CGSize(width: width, height: width*9/16)
+#if os(tvOS)
+            return SheetWindowMaxSize
+#else
+            let scale = UIDevice.isPhoneDuoInnerFullScreen ? 1.1 : 1.0
+            let windowSize = proHUDWindow()?.size ?? R.Size.ApplicationWindowSize
+            let width = windowSize.width*(UIDevice.isLandscape ? 0.8 : 0.9)
+            return CGSize(width: width*scale, height: width*9/16*scale)
+#endif
         }
         
         ///12.0
-        static var SheetGrabberTopInset = 12.0
+        static var SheetGrabberTopInset = sizeScaled(12.0)
         
         //MARK: - CornerRadius
         ///20.0
-        static let CornerRadiusLarge = 20.0
+        static let CornerRadiusLarge = sizeScaled(20.0)
         ///16.0
-        static let CornerRadiusMedium = 16.0
+        static let CornerRadiusMedium = sizeScaled(16.0)
         ///12.0
-        static let CornerRadiusSmall = 12.0
+        static let CornerRadiusSmall = sizeScaled(12.0)
         ///8.0
-        static let CornerRadiusTiny = 8.0
+        static let CornerRadiusTiny = sizeScaled(8.0)
         ///6.0
-        static let CornerRadiusMicro = 6.0
+        static let CornerRadiusMicro = sizeScaled(6.0)
         
         ///76.0
-        static let ItemHeightExtraLarge = 76.0
+        static let ItemHeightExtraLarge = sizeScaled(76.0)
         ///60.0
-        static let ItemHeightLarge = 60.0
+        static let ItemHeightLarge = sizeScaled(60.0)
         ///50.0
-        static let ItemHeightMedium = 50.0
+        static let ItemHeightMedium = sizeScaled(50.0)
         ///44.0
-        static let ItemHeightSmall = 44.0
+        static let ItemHeightSmall = sizeScaled(44.0)
         ///40.0
-        static let ItemHeightExtraSmall = 44.0
+        static let ItemHeightExtraSmall = sizeScaled(44.0)
         ///36.0
-        static let ItemHeightTiny = 36.0
+        static let ItemHeightTiny = sizeScaled(36.0)
         ///30.0
-        static let ItemHeightMicro = 30.0
+        static let ItemHeightMicro = sizeScaled(30.0)
         
         //MARK: Others
-        static var PageBackgroundMaskHeight: CGFloat { ContentInsetTop + ItemHeightMedium }
+        static func PageBackgroundMaskHeight(window: UIWindow?) -> CGFloat {
+            ContentInsetTop(window: window) + ItemHeightMedium
+        }
         
-        static let GameInfoGameOptionsTopInsets = 380.0
+        static let GameInfoGameOptionsTopInsets = sizeScaled(380.0)
         
-        static let LabelLineSpacing = 2.0
+        static let LabelLineSpacing = sizeScaled(2.0)
         
         static var PreferredContentSize: CGSize {
+#if os(tvOS)
+            return SheetWindowMaxSize
+#else
             var sheetSize = SheetWindowMaxSize
-            if UIDevice.isLandscape {
-                sheetSize.height = WindowHeight * 0.79
+            let window = proHUDWindow()
+            let windowSize = window?.size ?? R.Size.ApplicationWindowSize
+            if windowSize.IsRelativelyWideRectangle {
+                sheetSize.height = windowSize.height * 0.79
             }
             return sheetSize
+#endif
         }
+        
+        ///iPhone Duo outer screen camera distance from the edge
+        static let iPhoneDuoOuterCameraEdge = 29.33
+        ///iPhone Duo outer screen camera size
+        static let iPhoneDuoOuterCameraSize = CGSize(37)
+        ///iPhone Duo Safearea
+        static let iPhoneDuoSafeAreaSize = 84.0
     }
     
     struct _Color {
@@ -425,10 +504,19 @@ extension _R {
         static let CoverEmpty = UIColor(.dm,
                                         light: UIColor(hexString: "#FAFAFA")!,
                                         dark: UIColor(hexString: "#1B1B20")!)
+        
+        static let BitBop = UIColor(hexString: "#7700FF")!
+        
+        static let FocusColor = BackgroundTertiary
     }
     
     struct _Path {
+        #if os(tvOS)
+        // Apple TV only allows Caches. The active mode is the real directory Caches/Runtime.
+        static let Document = TVStorage.runtimeDocumentPath
+        #else
         static let Document = NSSearchPathForDirectoriesInDomains(.documentDirectory, .userDomainMask, true).first!
+        #endif
         static var Data: String {
             let path = Document.appendingPathComponent("Datas")
             if !FileManager.default.fileExists(atPath: path) {
@@ -436,8 +524,13 @@ extension _R {
             }
             return path
         }
+        #if os(tvOS)
+        static let Library = TVStorage.runtimeLibraryPath
+        static let Cache = TVStorage.sharedCachePath
+        #else
         static let Library = NSSearchPathForDirectoriesInDomains(.libraryDirectory, .userDomainMask, true).first!
         static let Cache = NSSearchPathForDirectoriesInDomains(.cachesDirectory, .userDomainMask, true).first!
+        #endif
         static let Temp = NSTemporaryDirectory()
         static let PasteWorkSpace = Temp.appendingPathComponent("PasteWorkSpace")
         static let UploadWorkSpace = Temp.appendingPathComponent("UploadWorkSpace")
@@ -449,17 +542,42 @@ extension _R {
         static let ZipWorkSpace = Temp.appendingPathComponent("ZipWorkSpace")
         static let Realm = Library.appendingPathComponent("Realm")
         static let RealmFilePath = Realm.appendingPathComponent("default.realm")
+        static let FilesSync = Library.appendingPathComponent("FilesSync")
+        static let FilesSyncIndex = FilesSync.appendingPathComponent("index-v2.json")
+        static let FilesSyncPending = FilesSync.appendingPathComponent("pending-v2.json")
+        static let FilesSyncCloudMirror = FilesSync.appendingPathComponent("cloud.plist")
+        static let FilesSyncStaging = FilesSync.appendingPathComponent("staging")
+        /// iCloud Drive era ledger and queue, read once to seed the legacy import.
+        static let FilesSyncLegacyIndex = FilesSync.appendingPathComponent("index.json")
+        static let FilesSyncLegacyPending = FilesSync.appendingPathComponent("pending.json")
+        static let ManicSync = Document.appendingPathComponent(".manic-sync")
+        static let FilesSyncConflicts = ManicSync.appendingPathComponent("conflicts")
+        #if os(tvOS)
+        // Read-only SystemTV tree in the app bundle. Writable Libretro pieces
+        // (system/config/autoconfig/shaders/default) are seeded into Caches/Shared by
+        // ResourcesKit when missing or the app version changes.
+        static let Resource = Bundle.main.bundlePath.appendingPathComponent("SystemTV")
+        #else
         static let Resource = Library.appendingPathComponent("System.bundle")
+        #endif
         static let ThreeDS = Document.appendingPathComponent("3DS")
         static let ThreeDSSystemData = ThreeDS.appendingPathComponent("sysdata")
         static let ThreeDSStateLoad = ThreeDS.appendingPathComponent("states")
         static let ThreeDSHomeMenuBase = ThreeDS.appendingPathComponent("nand/00000000000000000000000000000000/title/00040030")
         static let CitraConfig = ThreeDS.appendingPathComponent("config/config.ini")
         static let CitraDefaultConfig = Resource.appendingPathComponent("3DS.ini")
+        static let PCSX2DefaultConfig = Resource.appendingPathComponent("pcsx2.ini")
         static let AzaharConfig = Libretro.appendingPathComponent("config/Azahar/Azahar.opt")
         static let AzaharDefaultConfig = Resource.appendingPathComponent("Azahar.opt")
-        static let BoxArtsCache = Cache.appendingPathComponent("BoxArtsCache")
+        /// PCSX2 data root: memory cards, save states, caches and settings.
+        static let PCSX2 = Document.appendingPathComponent(EmulationCore.PCSX2.name)
+        /// Vita3K data root. The emulated memory card lives in `<Vita3K>/vita`.
+        static let Vita3K = Document.appendingPathComponent(EmulationCore.Vita3K.name)
+        #if os(tvOS)
+        static let Libretro = TVStorage.sharedRootPath.appendingPathComponent("Libretro")
+        #else
         static let Libretro = Library.appendingPathComponent("Libretro")
+        #endif
         static func PSPCheat(gameCode: String) -> String { Document.appendingPathComponent("PPSSPP/PSP/Cheats/\(gameCode).ini") }
         static let Shaders = Libretro.appendingPathComponent("shaders")
         static let Screenshot = Libretro.appendingPathComponent("screenshots")
@@ -494,23 +612,30 @@ extension _R {
             return path
         }
         static let Stella = Document.appendingPathComponent(EmulationCore.Stella.name)
+        static let Bismuth = Document.appendingPathComponent(EmulationCore.Bismuth.name)
         static let Atari800 = Document.appendingPathComponent(EmulationCore.Atari800.name)
         static let ProSystem = Document.appendingPathComponent(EmulationCore.ProSystem.name)
         static let VirtualJaguar = Document.appendingPathComponent(EmulationCore.VirtualJaguar.name)
         static let Holani = Document.appendingPathComponent(EmulationCore.Holani.name)
         static let BeetlePCE = Document.appendingPathComponent(EmulationCore.BeetlePCE.name)
         static let BeetleNeoPop = Document.appendingPathComponent(EmulationCore.BeetleNeoPop.name)
+        static let BeetleWonderSwan = Document.appendingPathComponent(EmulationCore.BeetleWonderSwan.name)
         static let VICEx64sc = Document.appendingPathComponent(EmulationCore.VICEx64sc.name)
         static let PUAE = Document.appendingPathComponent(EmulationCore.PUAE.name)
         static let LibretroSavePath = Document
         static let GamesDB = Resource.appendingPathComponent("Games.db")
+        static let BoxArtsDB = Resource.appendingPathComponent("boxarts.db")
         static let MAMEDB = Resource.appendingPathComponent("MAME.db")
         static let ExtrasDB = Resource.appendingPathComponent("Extras.db")
         static let Assets = Document.appendingPathComponent("Assets")
         static let GameplayManuals = Document.appendingPathComponent("Manuals")
         static let NESPalettes = Resource.appendingPathComponent("NESPalettes")
         static let CustomPalettes = Document.appendingPathComponent("Palettes")
+        #if os(tvOS)
+        static let ShaderDefault = Resource.appendingPathComponent("Libretro/shaders/default")
+        #else
         static let ShaderDefault = Shaders.appendingPathComponent("default")
+        #endif
         static let ShaderRetroArch = Shaders.appendingPathComponent("retroarch")
         static let ShaderRetroArchGLSL = ShaderRetroArch.appendingPathComponent("glsl")
         static let ShaderRetroArchSlang = ShaderRetroArch.appendingPathComponent("slang")
@@ -520,6 +645,8 @@ extension _R {
         static let RomPatcher = Resource.appendingPathComponent("RomPatcher")
         static let J2meJS = Resource.appendingPathComponent("j2mejs")
         static let Freej2meWeb = Resource.appendingPathComponent("freej2me")
+        static let Ruffle = Resource.appendingPathComponent("ruffle")
+        static let RuffleSaves = Document.appendingPathComponent("Ruffle")
         static let DOSBoxPure = Document.appendingPathComponent(EmulationCore.DOSBoxPure.name)
         static let DOSBoxPureSystem = DOSBoxPure.appendingPathComponent("system")
         static let EKA2L1 = Document.appendingPathComponent(EmulationCore.EKA2L1.name)
@@ -527,7 +654,7 @@ extension _R {
         static let EKA2L1DriveENGage = EKA2L1DriveE.appendingPathComponent("n-gage")
         static let Dolphin = Document.appendingPathComponent(EmulationCore.Dolphin.name)
         static let DolphinGameSettings = Dolphin.appendingPathComponent("User/GameSettings")
-        static let NimbusPath = Resource.appendingPathComponent("Nimbus210")
+        static let NimbusPath = Resource.appendingPathComponent("Nimbus220")
         static let Nimbus3DSPath = NimbusPath.appendingPathComponent("3ds")
         static let NimbusCiaPath = NimbusPath.appendingPathComponent("cias/nimbus.cia")
         static let GamecubeUser = Dolphin.appendingPathComponent("/User/GC")
@@ -537,7 +664,6 @@ extension _R {
     }
     
     struct _DefaultKey {
-        static let HasShowPrivacyAlert = "HasShowPrivacyAlert"
         static let AppGroupName = "group.aoshuang.ManicEmu"
         static let AppGroupIsPremiumKey = "AppGroupIsPremiumKey"
         static let HasShowCheatCodeWarning = "HasShowCheatCodeWarning"
@@ -553,29 +679,38 @@ extension _R {
         static let HasShowPlayCasePromo = "HasShowPlayCasePromo"
         static let HasImportedPlayCaseSkin = "HasImportedPlayCaseSkin"
         static let HasShowFreeJ2meAlert = "HasShowFreeJ2meAlert"
-        static let HasShowFirstAnniversaryLetter = "HasShowFirstAnniversaryLetter"
-        static let FoolsDayTrickCount = "FoolsDayTrickCount"
         static let HasShowDolphinCoreAlert = "HasShowDolphinCoreAlert"
         static let HasPolishSkins = "HasPolishSkins"
+        static let DisableSecondPrompt = "DisableSecondPrompt"
+        static let TipsDefaultKeys: [String] = [HasShowCheatCodeWarning,
+                                                ShowRequestReviewDate,
+                                                HasShow3DSNotSupportAlert,
+                                                HasShowSSPlayAlert,
+                                                HasShowPS1PlayAlert,
+                                                HasShowJumpGameInfoAlert,
+                                                HasShowPlayCasePromo,
+                                                HasShowFreeJ2meAlert,
+                                                HasShowDolphinCoreAlert,
+                                                DisableSecondPrompt]
     }
     
     struct _Font {
         ///24
-        static func LargeTitle(emphasis: Bool = false) -> UIFont { UIFont.systemFont(ofSize: 24, weight: emphasis ? .bold : .regular) }
+        static func LargeTitle(emphasis: Bool = false) -> UIFont { UIFont.systemFont(ofSize: sizeScaled(24), weight: emphasis ? .bold : .regular) }
         ///17
-        static func Headline(emphasis: Bool = false) -> UIFont { UIFont.systemFont(ofSize: 17, weight: emphasis ? .semibold : .regular) }
+        static func Headline(emphasis: Bool = false) -> UIFont { UIFont.systemFont(ofSize: sizeScaled(17), weight: emphasis ? .semibold : .regular) }
         ///15
-        static func Body(emphasis: Bool = false) -> UIFont { UIFont.systemFont(ofSize: 15, weight: emphasis ? .medium : .regular) }
+        static func Body(emphasis: Bool = false) -> UIFont { UIFont.systemFont(ofSize: sizeScaled(15), weight: emphasis ? .medium : .regular) }
         ///14
-        static func Body2(emphasis: Bool = false) -> UIFont { UIFont.systemFont(ofSize: 14, weight: emphasis ? .bold : .regular) }
+        static func Body2(emphasis: Bool = false) -> UIFont { UIFont.systemFont(ofSize: sizeScaled(14), weight: emphasis ? .bold : .regular) }
         ///13
-        static func Subheadline(emphasis: Bool = false) -> UIFont { UIFont.systemFont(ofSize: 13, weight: emphasis ? .medium : .regular) }
+        static func Subheadline(emphasis: Bool = false) -> UIFont { UIFont.systemFont(ofSize: sizeScaled(13), weight: emphasis ? .medium : .regular) }
         ///12
-        static func Footnote(emphasis: Bool = false) -> UIFont { UIFont.systemFont(ofSize: 12, weight: emphasis ? .medium : .regular) }
+        static func Footnote(emphasis: Bool = false) -> UIFont { UIFont.systemFont(ofSize: sizeScaled(12), weight: emphasis ? .medium : .regular) }
         ///11
-        static func Caption(emphasis: Bool = false) -> UIFont { UIFont.systemFont(ofSize: 11, weight: emphasis ? .medium : .regular) }
+        static func Caption(emphasis: Bool = false) -> UIFont { UIFont.systemFont(ofSize: sizeScaled(11), weight: emphasis ? .medium : .regular) }
         ///8
-        static func Caption2(emphasis: Bool = false) -> UIFont { UIFont.systemFont(ofSize: 8, weight: emphasis ? .medium : .regular) }
+        static func Caption2(emphasis: Bool = false) -> UIFont { UIFont.systemFont(ofSize: sizeScaled(8), weight: emphasis ? .medium : .regular) }
         
     }
     
@@ -593,6 +728,8 @@ extension _R {
         static let SaturnConsoleLanguage = ["Auto Detect", "Japan", "North America", "Europe", "South Korea", "Asia (NTSC)", "Asia (PAL)", "Brazil", "Latin America"]
         static let DSConsoleLanguage = ["Auto", "Japanese", "English", "French", "German", "Italian", "Spanish"]
         static let DCConsoleLanguage = ["Default", "Japanese", "English", "German",  "French",  "Spanish", "Italian"]
+        static let DolphinLanguage = ["Japanese", "English", "German", "French", "Spanish", "Italian", "Dutch", "Simplified", "Traditional", "Korean"]
+        static let WSwanLanguage = ["English", "Japanese"]
         static let ManicScheme = "manicemu"
         static var PSXController = "PlayStation Controller"
         static var PSXDualShock = "DualShock"
@@ -606,6 +743,7 @@ extension _R {
         static let XeniOSScheme = "xenios"
         static let DukeXScheme = "dukex"
         static let ARMSX2Scheme = "armsx2"
+        static let MeloCafeScheme = "melocafe"
         static let J2MEScreenSizes = ["96x65", "96x96", "104x80", "128x128", "132x176", "128x160", "176x208", "176x220", "208x208", "240x320", "320x240", "240x400", "352x416", "360x640", "640x360", "480x800", "800x480"]
         static let DOSKeyboardSkinID = "public.aoshuang.game.dos.standard.keyboard"
         static let AzaharArticBaseGameID = "AzaharArticBase"
@@ -613,17 +751,420 @@ extension _R {
             "Classic Controller Pro",
             "Wiimote",
             R.string.localizable.wiimoteSideways(),
-            "Wiimote+Nunchuk"
+            "Wiimote+Nunchuk",
+            "Classic Controller",
+            "Wiimote+MotionPlus",
+            R.string.localizable.wiimoteMotionPlusSideways(),
+            "Wiimote+MotionPlus+Nunchuk",
+            "Wiimote+MotionPlus+Classic Controller",
+            "Wiimote+MotionPlus+Classic Controller Pro",
+            "GameCube Controller"
         ]
         static let SymbianEdgeSkinIdentifier = "public.aoshuang.game.symbian.standard.edge"
         static let SymbianEdgeFlexSkinIdentifier = "public.aoshuang.game.symbian.edge.flex"
         static let SymbianSkinIdentifier = "public.aoshuang.game.symbian.standard"
         static let SymbianFlexSkinIdentifier = "public.aoshuang.game.symbian.flex"
         static let WiimoteSkinIdentifier = "public.aoshuang.game.wiimote"
+        static let PokeDaisyGBSkinIdentifier = "public.aoshuang.game.gb.pokedaisy"
+        static let PokeDaisyGBCSkinIdentifier = "public.aoshuang.game.gbc.pokedaisy"
+        static let PokeDaisyGBASkinIdentifier = "public.aoshuang.game.gba.pokedaisy"
         static let DolphinCPUs = [
             "Manic Interpreter (experimental)",
             "Cached Interpreter (slower)"
         ]
+        static let NaomiTitles: Set<String> = ["18wheelro",
+                                               "18wheelr",
+                                               "18wheelrt",
+                                               "18wheels",
+                                               "18wheelu",
+                                               "airlbios",
+                                               "alienfnt",
+                                               "alienfnta",
+                                               "alpilotj",
+                                               "alpilot",
+                                               "anpanman2",
+                                               "anpanman2a",
+                                               "asndynmt",
+                                               "asndynmto",
+                                               "ausfache",
+                                               "azumanga",
+                                               "bdrdown",
+                                               "beachspi",
+                                               "capsnk",
+                                               "capsnka",
+                                               "capsnkb",
+                                               "cfield",
+                                               "chocomk",
+                                               "cleoftp",
+                                               "clubk2k3",
+                                               "clubk2kp",
+                                               "clubk2kpa",
+                                               "clubkcyc",
+                                               "clubkcyco",
+                                               "clubkprz",
+                                               "clubkpzb",
+                                               "clubkpzbp",
+                                               "clubkrt",
+                                               "clubkrta",
+                                               "clubkrtc",
+                                               "clubkrto",
+                                               "confmiss",
+                                               "crackndj",
+                                               "crakndj2",
+                                               "crzytaxi",
+                                               "csmash",
+                                               "csmasho",
+                                               "cspike",
+                                               "cvs2mf",
+                                               "cvs2",
+                                               "cvsgd",
+                                               "deathcox",
+                                               "deathcoxj",
+                                               "deathcoxo",
+                                               "derbyo2k",
+                                               "derbyoc",
+                                               "derbyoc2",
+                                               "derbyocw",
+                                               "doa2",
+                                               "doa2a",
+                                               "doa2m",
+                                               "dragntra",
+                                               "dragntr",
+                                               "dragntr2",
+                                               "dragntr3",
+                                               "drbyocwa",
+                                               "drbyocwb",
+                                               "drbyocwc",
+                                               "drbyocwt",
+                                               "dybb99",
+                                               "dybbnao",
+                                               "dygolf",
+                                               "dygolfp",
+                                               "f355",
+                                               "f355p",
+                                               "f355bios",
+                                               "f355dlx",
+                                               "f355twin",
+                                               "f355twinp",
+                                               "f355twn2",
+                                               "ggram2",
+                                               "ggx",
+                                               "ggxx",
+                                               "ggxxac",
+                                               "ggxxrl",
+                                               "ggxxrlo",
+                                               "ggxxsla",
+                                               "gram2000",
+                                               "gundmct",
+                                               "gundmgd",
+                                               "gundmxgd",
+                                               "gunsur2",
+                                               "gunsur2j",
+                                               "gwing2",
+                                               "hmgeo",
+                                               "hod2bios",
+                                               "hopper",
+                                               "hotd2",
+                                               "hotd2e",
+                                               "hotd2o",
+                                               "hotd2p",
+                                               "ikaruga",
+                                               "illvelo",
+                                               "inidv3ca",
+                                               "inidv3cy",
+                                               "initd",
+                                               "initdexp",
+                                               "initdexpo",
+                                               "initdo",
+                                               "initdv2e",
+                                               "initdv2j",
+                                               "initdv2ja",
+                                               "initdv2jo",
+                                               "initdv3e",
+                                               "initdv3j",
+                                               "initdv3jb",
+                                               "inunoos",
+                                               "jambo",
+                                               "jingystm",
+                                               "karous",
+                                               "keyboard",
+                                               "kick4csh",
+                                               "kingrt66",
+                                               "kingrt66p",
+                                               "kurucham",
+                                               "lupinsho",
+                                               "lupinshoo",
+                                               "luptype",
+                                               "mamonoro",
+                                               "manicpnc",
+                                               "marstv",
+                                               "mazan",
+                                               "mazanj",
+                                               "mazanu",
+                                               "mbaa",
+                                               "mbaao",
+                                               "meltyb",
+                                               "meltybld",
+                                               "meltyblo",
+                                               "meltybo",
+                                               "mj1a",
+                                               "mj1b",
+                                               "mj1c",
+                                               "mj1d",
+                                               "mj1e",
+                                               "mj1",
+                                               "moeru",
+                                               "mok",
+                                               "monkeyba",
+                                               "mushi2k3",
+                                               "mushi2k4",
+                                               "mushi2k5",
+                                               "mushi2k61",
+                                               "mushi2k62",
+                                               "mushike",
+                                               "mushikeo",
+                                               "mushikep",
+                                               "mushikc",
+                                               "mushikk",
+                                               "mushi2eo",
+                                               "mushik2e",
+                                               "mushik2k",
+                                               "mushik4e",
+                                               "mushik4t",
+                                               "mvsc2",
+                                               "mvsc2u",
+                                               "naomi",
+                                               "naomi2",
+                                               "naomigd",
+                                               "ndcfboxa",
+                                               "ngdup23a",
+                                               "ngdup23c",
+                                               "ngdup23e",
+                                               "ninjaslt",
+                                               "ninjaslta",
+                                               "ninjasltj",
+                                               "ninjasltu",
+                                               "ntvmys",
+                                               "oinori",
+                                               "otrigger",
+                                               "pjustic",
+                                               "pjustica",
+                                               "pokasuka",
+                                               "pstone",
+                                               "pstone2",
+                                               "pstone2b",
+                                               "psyvar2",
+                                               "puyoda",
+                                               "puyofev",
+                                               "puyofevj",
+                                               "puyofevp",
+                                               "qmegamis",
+                                               "quizqgd",
+                                               "radirgy",
+                                               "radirgyn",
+                                               "radirgyo",
+                                               "rhytngk",
+                                               "ringouto",
+                                               "ringout",
+                                               "samba",
+                                               "sambaa",
+                                               "samba2k",
+                                               "sambap",
+                                               "senko",
+                                               "senkoo",
+                                               "senkosp",
+                                               "sfz3ugd",
+                                               "sgdrvsim",
+                                               "sgtetris",
+                                               "shaktam",
+                                               "shaktamb",
+                                               "shaktmsp",
+                                               "shangril",
+                                               "shikgam2",
+                                               "shootopl",
+                                               "shootpl",
+                                               "shootplm",
+                                               "shootplmp",
+                                               "shorse",
+                                               "shorsem",
+                                               "shorsel",
+                                               "shors2k1",
+                                               "shors2k2",
+                                               "shors2k2l",
+                                               "shors2k2m",
+                                               "shors2k2s",
+                                               "shorsep",
+                                               "shorsepm",
+                                               "shorseps",
+                                               "shorsepb",
+                                               "shorsepl",
+                                               "shorsepr",
+                                               "shorseprl",
+                                               "shorseprs",
+                                               "shorseprvl",
+                                               "shorseprvr",
+                                               "sl2007",
+                                               "slasho",
+                                               "slashout",
+                                               "smarinef",
+                                               "smlg99",
+                                               "soulsurf",
+                                               "spawn",
+                                               "spkrbtl",
+                                               "sprtjam",
+                                               "ss2005",
+                                               "ss2005o",
+                                               "sstrkfgt",
+                                               "sstrkfgta",
+                                               "starseek",
+                                               "suchie3",
+                                               "takoron",
+                                               "tduno",
+                                               "tduno2",
+                                               "tetkiwam",
+                                               "tokyobus",
+                                               "totd",
+                                               "totdo",
+                                               "toukon4",
+                                               "toyfight",
+                                               "trgheart",
+                                               "trghearto",
+                                               "trizeal",
+                                               "undefeat",
+                                               "usagiym",
+                                               "vathlete",
+                                               "vathletep",
+                                               "vf4",
+                                               "vf4b",
+                                               "vf4cart",
+                                               "vf4evo",
+                                               "vf4evob",
+                                               "vf4evoa",
+                                               "vf4evoct",
+                                               "vf4o",
+                                               "vf4tuned",
+                                               "vf4tuneda",
+                                               "vf4tunedd",
+                                               "virnba",
+                                               "virnbao",
+                                               "virnbap",
+                                               "virnbapa",
+                                               "vonot",
+                                               "vs2_2ko",
+                                               "vs2_2k",
+                                               "vstrik3",
+                                               "vstrik3c",
+                                               "vstrik3co",
+                                               "vtenis2c",
+                                               "vtennis",
+                                               "vtennis2",
+                                               "vtennisg",
+                                               "wccf116",
+                                               "wccf1dup",
+                                               "wccf212e",
+                                               "wccf234j",
+                                               "wccf2chk",
+                                               "wccf310j",
+                                               "wccf322e",
+                                               "wccf331e",
+                                               "wccf331j",
+                                               "wccf341j",
+                                               "wccf400j",
+                                               "wccf420e",
+                                               "wldkicks",
+                                               "wldkicksj",
+                                               "wldkicksu",
+                                               "wldkickspj",
+                                               "wldkickspw",
+                                               "wldrider",
+                                               "wrungp",
+                                               "wrungpo",
+                                               "wsbbgd",
+                                               "wwfroyal",
+                                               "zerogu2",
+                                               "zombrvn",
+                                               "zombrvne",
+                                               "zombrvno",
+                                               "zunou"]
+        static let AtomiswaveTitles: Set<String> = ["anmlbskt",
+                                                    "anmlbskta",
+                                                    "awbios",
+                                                    "basschal",
+                                                    "basschalo",
+                                                    "blokpong",
+                                                    "claychal",
+                                                    "demofist",
+                                                    "dirtypig",
+                                                    "dolphin",
+                                                    "fotns",
+                                                    "ftspeed",
+                                                    "ggisuka",
+                                                    "ggx15",
+                                                    "kofnw",
+                                                    "kofnwj",
+                                                    "kofxi",
+                                                    "kov7sprt",
+                                                    "maxspeed",
+                                                    "mslug6",
+                                                    "ngbc",
+                                                    "ngbcj",
+                                                    "rangrmsn",
+                                                    "rumblef",
+                                                    "rumblef2",
+                                                    "rumblefp",
+                                                    "rumblf2p",
+                                                    "salmankt",
+                                                    "samsptk",
+                                                    "sprtshot",
+                                                    "sushibar",
+                                                    "vfurlong",
+                                                    "waidrive",
+                                                    "xtrmhnt2",
+                                                    "xtrmhunt"]
+        static let SegaSPTitles: Set<String> = ["aminosan",
+                                                "arajewel",
+                                                "arajewelm",
+                                                "arajewels",
+                                                "bingogal",
+                                                "bingogala",
+                                                "bingogalb",
+                                                "bingogalc",
+                                                "bingogals",
+                                                "bingopar",
+                                                "brickppl",
+                                                "btlracer",
+                                                "dinoki25",
+                                                "dinokich",
+                                                "dinoki4",
+                                                "dinoking",
+                                                "dinokior",
+                                                "galilfac",
+                                                "isshoni",
+                                                "huhimage",
+                                                "kazaaan",
+                                                "kazaaana",
+                                                "kazaaan2",
+                                                "kazaaan2c",
+                                                "kazaaan2o",
+                                                "kingyo",
+                                                "kingyoch",
+                                                "loveber3",
+                                                "loveber3cn",
+                                                "lovebero",
+                                                "lovebery",
+                                                "magicpop",
+                                                "manpuku",
+                                                "mirworld",
+                                                "monomedal",
+                                                "ochaken",
+                                                "puyomedal",
+                                                "segasp",
+                                                "shateki",
+                                                "spchecksrv",
+                                                "tetgiano",
+                                                "tetgiant",
+                                                "unomedal",
+                                                "westdrmg"]
     }
     
     enum _Config {
@@ -639,7 +1180,7 @@ extension _R {
         }
         static var PlatformOrder: [String]? = nil
         static var DefaultOrientation: UIInterfaceOrientationMask {
-            UIDevice.isPad ? .all : .allButUpsideDown
+            (UIDevice.isPad || UIDevice.isTV || UIDevice.isPhoneDuoInner) ? .all : .allButUpsideDown
         }
     }
     
@@ -749,6 +1290,13 @@ extension _R {
         static let HideGameRating = NSNotification.Name(rawValue: "HideGameRating")
         //GameMetadataChange
         static let GameMetadataChange = NSNotification.Name(rawValue: "GameMetadataChange")
+        //show filter view for landscape mode
+        static let ShowFilterForLandscapeMode = NSNotification.Name(rawValue: "ShowFilterForLandscapeMode")
+        ///iPhone Duo Hinge Change
+        /// Posted after a settled status change, once the window is already on the matching display.
+        /// `userInfo` contains `fromStatusKey` and `toStatusKey` (`NSNumber` raw values).
+        /// A fast closed → fully open drops the intermediate partially-open notice.
+        static let DuoHingeChange = NSNotification.Name(rawValue: "DuoHingeChange")
     }
     
     struct _URLs {
@@ -758,6 +1306,9 @@ extension _R {
         static let ManicEMU = "https://manicemu.site/"
 #endif
         static let ManicHome = URL(string: ManicEMU)!
+        static let CoverTranslate = URL(string: "https://cover.manicemu.site/v1/cover-translate")!
+        static let CoverMatch = URL(string: "https://cover.manicemu.site/v1/cover-match")!
+        static let CoverBoxart = URL(string: "https://cover.manicemu.site/v1/boxart")!
         static let AppReview = URL(string: "itms-apps://itunes.apple.com/app/id6743335790?action=write-review")!
         static let AppStoreUrl = URL(string: "https://apps.apple.com/app/id6743335790")!
         static let TermsOfUse = URL(string: ManicEMU + "terms-of-use")!
@@ -814,6 +1365,8 @@ extension _R {
                 gameTypeName = GameType.gbc.localizedShortName
             } else if gameType == .ngpc {
                 gameTypeName = GameType.ngp.localizedShortName
+            } else if gameType == .ws {
+                gameTypeName = GameType.wsc.localizedShortName
             } else if gameType == .supergrafx || gameType == .turbografx_16 || gameType == .turbografx_cd {
                 gameTypeName = GameType.pce.localizedShortName
             }
@@ -860,6 +1413,10 @@ extension _R {
             components.queryItems = [URLQueryItem(name: "game", value: gameId)]
             return components.url!
         }
+        /// `melocafe://gameInfo?scheme=manicemu` — MeloCafe opens `manicemu://melocafe?games=`.
+        static let FetchMeloCafeGames = URL(string: "\(R.Strings.MeloCafeScheme)://gameInfo?scheme=\(R.Strings.ManicScheme)")!
+        /// `melocafe://game?id=` matches `GamesManager.handleDeepLink` (`UInt64` title id).
+        static func MeloCafeGameLaunch(gameId: String) -> URL { URL(string: "\(R.Strings.MeloCafeScheme)://game?id=\(gameId)")! }
 #if SIDE_LOAD
         static let EnableJITUrl = URL(string: "stikjit://enable-jit?bundle-id=com.aoshuang.manicemu&script-name=universal.js")!
 #endif
@@ -878,6 +1435,7 @@ extension _R {
         static let SymbianFlexSkinUrl = URL(fileURLWithPath: R.Path.Resource.appendingPathComponent("Symbian_Flex.manicskin"))
         static let SymbianEdgeSkinUrl = URL(fileURLWithPath: R.Path.Resource.appendingPathComponent("Symbian_Edge.manicskin"))
         static let SymbianEdgeFlexSkinUrl = URL(fileURLWithPath: R.Path.Resource.appendingPathComponent("Symbian_Edge_Flex.manicskin"))
+        static let BitBopStoreUrl = URL(string: "https://apps.apple.com/app/id6828015363")!
         
     }
     
@@ -886,6 +1444,13 @@ extension _R {
             BIOSItem(fileName: "bios_CD_E.bin", imported: false, desc: "MegaCD EU BIOS", required: true),
             BIOSItem(fileName: "bios_CD_U.bin", imported: false, desc: "SegaCD US BIOS", required: true),
             BIOSItem(fileName: "bios_CD_J.bin", imported: false, desc: "MegaCD JP BIOS", required: true)
+        ]
+        
+        /// BlastEm looks these up in the libretro system directory. PicoDrive and JGenesis do not.
+        static let S32XBios = [
+            BIOSItem(fileName: "32X_G_BIOS.bin", imported: false, desc: "32X 68K BIOS", required: true),
+            BIOSItem(fileName: "32X_M_BIOS.bin", imported: false, desc: "32X Main SH2 BIOS", required: true),
+            BIOSItem(fileName: "32X_S_BIOS.bin", imported: false, desc: "32X Sub SH2 BIOS", required: true)
         ]
         
         static let SaturnBios = [
@@ -914,6 +1479,11 @@ extension _R {
             BIOSItem(fileName: "scph5502.bin", imported: false, desc: "PS1 EU BIOS - Required for EU games", required: false)
         ]
         
+        /// Any PS2 BIOS dump is stored under this fixed name; PCSX2 detects the region itself.
+        static let PS2Bios = [
+            BIOSItem(fileName: "ps2_bios.bin", imported: false, desc: R.string.localizable.ps2BiosDesc(), required: true)
+        ]
+        
         static let DCBios = [
             BIOSItem(fileName: "dc_boot.bin", imported: false, desc: "Required for Dreamcast", required: false)
         ]
@@ -929,6 +1499,14 @@ extension _R {
         static let GBABios = [
             BIOSItem(fileName: "gba_bios.bin", imported: false, desc: "Game Boy Advance BIOS", required: false)
         ]
+
+        static let NGPBios = [
+            BIOSItem(fileName: "ngp_bios.bin", imported: false, desc: "Neo Geo Pocket BIOS", required: false)
+        ]
+
+        static let NGPCBios = [
+            BIOSItem(fileName: "ngpc_bios.bin", imported: false, desc: "Neo Geo Pocket Color BIOS", required: false)
+        ]
         
         static let FDSBios = [
             BIOSItem(fileName: "disksys.rom", imported: false, desc: "Family Computer Disk System BIOS", required: false)
@@ -939,7 +1517,8 @@ extension _R {
         ]
         
         static let ThreeDSBios = [
-            BIOSItem(fileName: "nand.zip", imported: false, desc: "The internal storage of 3DS ", required: false)
+            BIOSItem(fileName: "nand.zip", imported: false, desc: "The internal storage of 3DS ", required: false),
+            BIOSItem(fileName: "aes_keys.txt", imported: false, desc: R.string.localizable.aesKeysTxtDesc(), required: false)
         ]
         
         static let WiiBios = [
@@ -1074,6 +1653,15 @@ extension _R {
             BIOSItem(fileName: "kick40060.CD32", imported: false, desc: "CD32 KS v3.1 rev 40.060", required: true),
             BIOSItem(fileName: "kick40060.CD32.ext", imported: false, desc: "CD32 extended ROM rev 40.060", required: true)
         ]
+        
+        static let SegaArcadeBios: Set<String> = ["airlbios.zip",
+                                                  "awbios.zip",
+                                                  "f355bios.zip",
+                                                  "f355dlx.zip",
+                                                  "hod2bios.zip",
+                                                  "naomi.zip",
+                                                  "naomi2.zip",
+                                                  "naomigd.zip"]
     }
     
     struct _Style {

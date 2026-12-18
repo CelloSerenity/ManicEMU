@@ -2,13 +2,6 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<key>NSBonjourServices</key>
-	<array>
-		<string>_manicemu._tcp</string>
-		<string>_ra_netplay._tcp</string>
-	</array>
-	<key>NSLocalNetworkUsageDescription</key>
-	<string>Manic EMU needs access to your local network to find and connect with other devices for online gaming.</string>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
@@ -461,6 +454,54 @@
 		</dict>
 		<dict>
 			<key>CFBundleTypeName</key>
+			<string>WSC Game</string>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>LSHandlerRank</key>
+			<string>Owner</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>public.aoshuang.game.wsc</string>
+			</array>
+		</dict>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>Flash Game</string>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>LSHandlerRank</key>
+			<string>Owner</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>public.aoshuang.game.flash</string>
+			</array>
+		</dict>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>PS Vita Game</string>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>LSHandlerRank</key>
+			<string>Owner</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>public.aoshuang.game.psv</string>
+			</array>
+		</dict>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>PS2 Game</string>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>LSHandlerRank</key>
+			<string>Owner</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>public.aoshuang.game.ps2</string>
+			</array>
+		</dict>
+		<dict>
+			<key>CFBundleTypeName</key>
 			<string>Manic EMU Controller Skin</string>
 			<key>CFBundleTypeRole</key>
 			<string>Editor</string>
@@ -601,10 +642,20 @@
 		<string>atariemulator</string>
 		<string>xenios</string>
 		<string>stikjit</string>
+		<string>stikdebug</string>
 		<string>dukex</string>
 		<string>armsx2</string>
 		<string>armsx2-ios</string>
 		<string>armsx2ios</string>
+		<string>delta</string>
+		<string>retroarch</string>
+		<string>ppsspp</string>
+		<string>provenance</string>
+		<string>gamma</string>
+		<string>gba4ios</string>
+		<string>consolesapp</string>
+		<string>melocafe</string>
+		<string>bitbop</string>
 	</array>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
@@ -616,6 +667,11 @@
 	<dict>
 		<key>NSExceptionDomains</key>
 		<dict>
+			<key>100.64.0.0/10</key>
+			<dict>
+				<key>NSExceptionAllowsInsecureHTTPLoads</key>
+				<true/>
+			</dict>
 			<key>baidu.com</key>
 			<dict>
 				<key>NSExceptionAllowsInsecureHTTPLoads</key>
@@ -634,8 +690,16 @@
 	</dict>
 	<key>NSBluetoothAlwaysUsageDescription</key>
 	<string>Manic EMU requires the use of Bluetooth functionality to enable communication features for certain games.</string>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_manicemu._tcp</string>
+		<string>_manicemutv._tcp</string>
+		<string>_ra_netplay._tcp</string>
+	</array>
 	<key>NSCameraUsageDescription</key>
 	<string>Camera access required to capture photos for custom game covers in Manic EMU</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Manic EMU uses your local network to connect your iPhone, iPad and Apple TV, reach network shares, and find other players for online games.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Microphone access required for full Nintendo DS game functionality in Manic EMU</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
@@ -690,13 +754,13 @@
 	<key>UIFileSharingEnabled</key>
 	<true/>
 	<key>UILaunchStoryboardName</key>
-	<string>LaunchScreen.storyboard</string>
+	<string>LaunchScreen</string>
 	<key>UIRequiredDeviceCapabilities</key>
 	<array>
 		<string>armv7</string>
 	</array>
 	<key>UIRequiresFullScreen</key>
-	<true/>
+	<false/>
 	<key>UIStatusBarHidden</key>
 	<true/>
 	<key>UIStatusBarStyle</key>
@@ -1469,6 +1533,7 @@
 					<string>iso</string>
 					<string>dol</string>
 					<string>elf</string>
+					<string>m3u</string>
 				</array>
 			</dict>
 		</dict>
@@ -1646,6 +1711,102 @@
 			<key>UTTypeConformsTo</key>
 			<array>
 				<string>public.data</string>
+			</array>
+			<key>UTTypeDescription</key>
+			<string>WSC Game</string>
+			<key>UTTypeIconFiles</key>
+			<array>
+				<string>file_icon.png</string>
+			</array>
+			<key>UTTypeIdentifier</key>
+			<string>public.aoshuang.game.wsc</string>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>ws</string>
+					<string>wsc</string>
+					<string>pc2</string>
+					<string>pcv2</string>
+				</array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+			</array>
+			<key>UTTypeDescription</key>
+			<string>Flash Game</string>
+			<key>UTTypeIconFiles</key>
+			<array>
+				<string>file_icon.png</string>
+			</array>
+			<key>UTTypeIdentifier</key>
+			<string>public.aoshuang.game.flash</string>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>swf</string>
+				</array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+			</array>
+			<key>UTTypeDescription</key>
+			<string>PS Vita Game</string>
+			<key>UTTypeIconFiles</key>
+			<array>
+				<string>file_icon.png</string>
+			</array>
+			<key>UTTypeIdentifier</key>
+			<string>public.aoshuang.game.psv</string>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>vpk</string>
+					<string>pkg</string>
+					<string>vci</string>
+				</array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+			</array>
+			<key>UTTypeDescription</key>
+			<string>PS2 Game</string>
+			<key>UTTypeIconFiles</key>
+			<array>
+				<string>file_icon.png</string>
+			</array>
+			<key>UTTypeIdentifier</key>
+			<string>public.aoshuang.game.ps2</string>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>elf</string>
+					<string>bin</string>
+					<string>iso</string>
+					<string>mdf</string>
+					<string>chd</string>
+					<string>cso</string>
+					<string>zso</string>
+					<string>gz</string>
+				</array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
 				<string>public.content</string>
 			</array>
 			<key>UTTypeDescription</key>
@@ -1751,6 +1912,7 @@
 					<string>CDTV</string>
 					<string>CD32</string>
 					<string>ext</string>
+					<string>pup</string>
 				</array>
 			</dict>
 		</dict>

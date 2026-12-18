@@ -26,6 +26,11 @@ class LanServiceEditView: BaseView {
             var input = ASInput.large(placeholder: $0.placeholderString)
             input.keyboardType = $0.keyboardType
             input.returnKeyType = $0.returnKeyType
+            if $0.type != .title {
+                // Addresses and credentials must not be rewritten by autocapitalize or autocorrect.
+                input.autocapitalizationType = .none
+                input.autocorrectionType = .no
+            }
             return ASListPage.Section(cells: [.input(input)],
                                       header: .defaultHeader(title: $0.title),
                                       decoration: .init(style: .primary))
@@ -34,6 +39,8 @@ class LanServiceEditView: BaseView {
                                         sections: sections,
                                         bottom: getBottom(isValid: false),
                                         backgroundColor: .clear,
+                                        listInsets: UIDevice.isTV ? .insets(left: R.Size.ContentSpaceMedium*2,
+                                                                            right: R.Size.ContentSpaceMedium*2) : .zero,
                                         pageInsets: .insets(top: R.Size.SheetGrabberTopInset)))
         view.didActionOccurred = { [weak self] action in
             guard let self else { return }
@@ -44,27 +51,40 @@ class LanServiceEditView: BaseView {
                 switch inputValue.action {
                 case .textChange(let text):
                     self.validateInput(item: item, string: text ?? "")
-                    
+
+                case .tapClear:
+                    self.validateInput(item: item, string: "")
+
                 case .tapReturn(_):
+#if os(tvOS)
+                    if let cell = self.listPageView.collectionView.cellForItem(at: IndexPath(row: 0, section: index)) as? ASListInputCollectionCell {
+                        cell.resignFirstResponder()
+                    }
+#else
                     let isLast = (index == editItems.count - 1)
-                    let handleIndex = isLast ? index : index + 1
-                    if let cell = self.listPageView.collectionView.cellForItem(at: IndexPath(row: 0, section: handleIndex)) as? ASListInputCollectionCell {
-                        if isLast {
-                            cell.resignFirstResponder()
-                        } else {
-                            cell.becomeFirstResponder()
+                    if isLast {
+                        self.listPageView.collectionView.endEditing(true)
+                    } else {
+                        // The next field may be offscreen once the keyboard is up.
+                        let nextIndexPath = IndexPath(row: 0, section: index + 1)
+                        let collectionView = self.listPageView.collectionView
+                        collectionView.scrollToItem(at: nextIndexPath, at: .centeredVertically, animated: false)
+                        collectionView.layoutIfNeeded()
+                        if collectionView.cellForItem(at: nextIndexPath)?.becomeFirstResponder() != true {
+                            DispatchQueue.main.async { [weak self] in
+                                self?.listPageView.collectionView.cellForItem(at: nextIndexPath)?.becomeFirstResponder()
+                            }
                         }
                     }
-                    
-                default:
-                    break
+#endif
                 }
             } else if action.isBottom {
-                //点击连接处理
+                // Connect after the form validates.
                 self.listPageView.collectionView.endEditing(true)
                 UIView.makeLoading()
                 func handleServiceDetail() {
-                    if self.service.detail == nil {
+                    // A cleared name is "", not nil. Treat that as missing and keep host:port/path.
+                    if self.service.detail?.isEmpty ?? true {
                         var deltaiString = ""
                         if let host = self.service.host {
                             deltaiString += host
@@ -79,7 +99,7 @@ class LanServiceEditView: BaseView {
                     }
                 }
                 if self.service.type == .samba {
-                    //验证smaba服务是否可以连接
+                    // Verify the SMB service is reachable.
                     if let host = self.service.host {
                         let client = SMBClient(host: host, port: self.service.port ?? 445)
                         Task {
@@ -130,7 +150,38 @@ class LanServiceEditView: BaseView {
                                 }
                             } catch {
                                 await MainActor.run {
-                                    //发生错误
+                                    UIView.hideLoading()
+                                    UIView.makeToast(message: R.string.localizable.addLandServiceFailed(self.service.title))
+                                }
+                            }
+                        }
+                    } else {
+                        UIView.hideLoading()
+                        UIView.makeToast(message: R.string.localizable.errorUnknown())
+                    }
+                } else if self.service.type == .romm {
+                    if let host = service.host, let scheme = service.scheme,
+                       let client = RommClient(scheme: scheme,
+                                               host: host,
+                                               port: service.port,
+                                               user: service.user,
+                                               password: service.password,
+                                               path: service.path) {
+                        Task {
+                            do {
+                                _ = try await client.platforms()
+                                handleServiceDetail()
+                                ImportService.change { realm in
+                                    realm.add(self.service)
+                                }
+                                await MainActor.run {
+                                    self.hide()
+                                    self.successHandler?()
+                                    UIView.hideLoading()
+                                    UIView.makeToast(message: R.string.localizable.addLandServiceSuccess(self.service.title))
+                                }
+                            } catch {
+                                await MainActor.run {
                                     UIView.hideLoading()
                                     UIView.makeToast(message: R.string.localizable.addLandServiceFailed(self.service.title))
                                 }
@@ -149,27 +200,29 @@ class LanServiceEditView: BaseView {
         return view
     }()
     
-    private var editItems: [EditItem] = [
+    private lazy var editItems: [EditItem] = [
         EditItem(title: R.string.localizable.landServiceEditServerName(),
                  placeholderString: R.string.localizable.landServiceEditServerNamePlaceholder(),
                  keyboardType: .default,
                  requiredField: false,
                  type: .title,
-                 returnKeyType: .next),
+                 returnKeyType: UIDevice.isTV ? .done : .next),
         EditItem(title: R.string.localizable.landServiceEditHost(),
                  placeholderString: R.string.localizable.landServiceEditRequiredPlaceholder(),
                  keyboardType: .URL,
                  requiredField: true,
                  type: .url,
-                 returnKeyType: .next),
+                 returnKeyType: UIDevice.isTV ? .done : .next),
         EditItem(title: R.string.localizable.landServiceEditUserName(),
                  placeholderString: R.string.localizable.landServiceEditOptionalPlaceholder(),
                  keyboardType: .default,
                  requiredField: false,
                  type: .user,
-                 returnKeyType: .next),
+                 returnKeyType: UIDevice.isTV ? .done : .next),
         EditItem(title: R.string.localizable.landServiceEditPassword(),
-                 placeholderString: R.string.localizable.landServiceEditOptionalPlaceholder(),
+                 placeholderString: service.type == .romm
+                    ? R.string.localizable.rommPasswordOrApiKey()
+                    : R.string.localizable.landServiceEditOptionalPlaceholder(),
                  keyboardType: .default,
                  requiredField: false,
                  type: .password,
@@ -190,8 +243,23 @@ class LanServiceEditView: BaseView {
         
         addSubview(listPageView)
         listPageView.snp.makeConstraints { make in
+#if os(tvOS)
             make.edges.equalToSuperview()
+#else
+            // Pin the form, including Connect, to the top of the keyboard.
+            make.top.leading.trailing.equalToSuperview()
+            make.bottom.equalTo(keyboardLayoutGuide.snp.top)
+#endif
         }
+#if !os(tvOS)
+        listPageView.collectionView.keyboardDismissMode = .interactive
+        if #available(iOS 17.0, *) {
+            // The keyboard guide already rests on the safe area while the keyboard is hidden.
+            // The list's own bottom inset would pad Connect a second time.
+            keyboardLayoutGuide.usesBottomSafeArea = true
+            listPageView.enableSafeAreaBottomInsets = false
+        }
+#endif
     }
     
     @MainActor required init?(coder: NSCoder) {
@@ -219,21 +287,23 @@ class LanServiceEditView: BaseView {
                         break
                     }
                 case .url:
-                    if let components = inputUrl?.validateAndExtractURLComponents {
+                    if var components = inputUrl?.validateAndExtractURLComponents {
+                        if service.type == .webdav || service.type == .romm, components.scheme == nil {
+                            // A bare host:port is http, same as typing it into a browser.
+                            components.scheme = "http"
+                        }
                         if service.type == .samba {
                             if let scheme = components.scheme, scheme.lowercased() != "smb" {
-                                //如果填写了scheme，但不是smb就不行
+                                // Reject a non-smb scheme when one is provided.
                                 isValid = false
                                 break
                             }
-                        } else if service.type == .webdav {
+                        } else if service.type == .webdav || service.type == .romm {
                             guard let scheme = components.scheme else {
-                                //webdav的scheme必须存在
                                 isValid = false
                                 break
                             }
                             if scheme.lowercased() != "http" && scheme.lowercased() != "https" {
-                                //webdav的scheme必须是http或https
                                 isValid = false
                                 break
                             }

@@ -30,6 +30,8 @@ enum SpecialCoreOption: String {
     case ppsspp_cpu_core
     case ppsspp_internal_resolution
     case ppsspp_cheats
+    case ppsspp_software_rendering
+    case ppsspp_software_rendering_jit
     //nes fds
     case nestopia_palette
     case nestopia_aspect
@@ -119,11 +121,13 @@ enum SpecialCoreOption: String {
     case reicast_internal_resolution
     case reicast_language
     case reicast_renderer
+    case reicast_threaded_rendering
+    case reicast_dynamic_cpu_ratio
+    case reicast_sh4clock
     //arcade
     case mame_cheats_enable
-    //isAzahar3DS
+    //Azahar3DS
     case citra_use_cpu_jit
-    case citra_use_default_aes_key
     case citra_required_online_lle_modules
     case citra_touch_touchscreen
     case citra_input_type
@@ -133,6 +137,7 @@ enum SpecialCoreOption: String {
     case citra_large_screen_proportion
     case citra_custom_layout_config
     case citra_motion_rotation
+    case citra_use_fastinterp
     //a2600
     case stella_crop_hoverscan
     //a5200
@@ -156,6 +161,7 @@ enum SpecialCoreOption: String {
     case prboom_rumble = "prboom-rumble"
     //dos
     case dosbox_pure_cpu_core
+    case dosbox_pure_mouse_input
     //symbian
     case eka2l1_cpu_backend
     case screen_buffer_sync
@@ -192,6 +198,13 @@ enum SpecialCoreOption: String {
     case dolphin_wiispeak_muted
     case dolphin_wii_logi_microphone_enable
     case dolphin_bluetooth_passthrough
+    case dolphin_language
+    /// 0/1 = right stick IR, 2 = touch IR, 3 = touch plus relative right stick.
+    case dolphin_ir_mode
+    case dolphin_ir_yaw
+    case dolphin_ir_pitch
+    /// 0 portrait, 1 landscapeLeft, 2 upside down, 3 landscapeRight.
+    case dolphin_motion_rotation
     
     //pce
     case pce_default_joypad_type_p1
@@ -199,6 +212,18 @@ enum SpecialCoreOption: String {
     case pce_default_joypad_type_p3
     case pce_default_joypad_type_p4
     case pce_default_joypad_type_p5
+    
+    //wsc
+    case wswan_language
+    case wswan_rotate_display
+    case wswan_rotate_keymap
+    case wswan_mono_palette
+    
+    //pokedaisy
+    case pokedaisy_aspect
+    case pokedaisy_screen
+    case pokedaisy_custom_layout
+    case pokedaisy_companion_view
     
     
     
@@ -283,14 +308,26 @@ enum SpecialCoreOption: String {
                     .desmume_hybrid_showboth_screens,
                     .desmume_hybrid_cursor_always_smallscreen,
                 ]
+            } else if game.defaultCore == 2 {
+                return [.pokedaisy_aspect,
+                        .pokedaisy_custom_layout,
+                        .pokedaisy_companion_view]
             }
         } else if game.gameType == .gba {
             if game.defaultCore == 1 {
                 return [.vbam_gbHardware]
+            } else if game.defaultCore == 3 {
+                return [.pokedaisy_aspect,
+                        .pokedaisy_screen,
+                        .pokedaisy_custom_layout]
             }
         } else if game.gameType == .gbc {
             if game.defaultCore == 2 {
                 return [.vbam_gbHardware]
+            } else if game.defaultCore == 4 {
+                return [.pokedaisy_aspect,
+                        .pokedaisy_screen,
+                        .pokedaisy_custom_layout]
             }
         } else if game.gameType == .gb {
             if game.defaultCore == 0 {
@@ -305,6 +342,10 @@ enum SpecialCoreOption: String {
                     .vbam_gbHardware,
                     .vbam_palettes
                 ]
+            } else if game.defaultCore == 4 {
+                return [.pokedaisy_aspect,
+                        .pokedaisy_screen,
+                        .pokedaisy_custom_layout]
             }
             
         } else if game.gameType == .n64 {
@@ -338,7 +379,6 @@ enum SpecialCoreOption: String {
         } else if game.isAzahar3DS {
             return [
                 .citra_use_cpu_jit,
-                .citra_use_default_aes_key,
                 .citra_layout_option,
                 .citra_layout_option,
                 .citra_swap_screen,
@@ -358,7 +398,11 @@ enum SpecialCoreOption: String {
             var result: [SpecialCoreOption] = [.dolphin_cheats_enabled,
                                                .dolphin_cheats_import,
                                                .dolphin_cpu_core,
-                                               .dolphin_skip_gc_bios]
+                                               .dolphin_skip_gc_bios,
+                                               .dolphin_language,
+                                               .dolphin_ir_yaw,
+                                               .dolphin_ir_pitch,
+                                               .dolphin_motion_rotation]
             if game.gameType == .wii {
                 result += [.dolphin_gc_sp1,
                            .dolphin_enable_gamecube_mic,
@@ -384,6 +428,11 @@ enum SpecialCoreOption: String {
                     .pce_default_joypad_type_p3,
                     .pce_default_joypad_type_p4,
                     .pce_default_joypad_type_p5]
+        } else if game.gameType == .wsc {
+            return [.wswan_language,
+                    .wswan_rotate_display,
+                    .wswan_rotate_keymap,
+                    .wswan_mono_palette]
         }
         return []
     }
@@ -393,7 +442,8 @@ enum SpecialCoreOption: String {
         var result: [Self: String] = [:]
         if game.gameType == .psp {
             result = [.ppsspp_cheats: "enabled"]
-        } else if game.gameType == .nes || game.gameType == .fds {
+        } else if game.libretroCore == .Nestopia {
+            // Aspect correction is a Nestopia option. Bismuth keeps its own defaults.
             result = [.nestopia_aspect: "uncorrected"]
         } else if game.isPicodriveCore {
             result = [
@@ -445,7 +495,7 @@ enum SpecialCoreOption: String {
             ]
         } else if game.gameType == .dc {
             result = [.reicast_renderer: "Vulkan"]
-        } else if game.gameType == .arcade, game.defaultCore == 0 {
+        } else if game.gameType == .arcade, !game.isSegaArcade, game.defaultCore == 0 {
             result = [.mame_cheats_enable: "enabled"]
         } else if game.isAzahar3DS {
             result = [
@@ -492,6 +542,9 @@ enum SpecialCoreOption: String {
                     .dolphin_log_common: "disabled",
                     .dolphin_vi_skip: "disabled",
                     .dolphin_skip_gc_bios: "disabled",
+                    .dolphin_ir_mode: "3",
+                    .dolphin_ir_yaw: "40",
+                    .dolphin_ir_pitch: "30",
                 ]
             } else {
                 let enableManicInterpreter = game.getExtraBool(key: ExtraKey.dolphinManicInterpreter.rawValue) ?? true
@@ -527,6 +580,12 @@ enum SpecialCoreOption: String {
                 .pce_default_joypad_type_p4: "6 Buttons",
                 .pce_default_joypad_type_p5: "6 Buttons"
             ]
+        } else if game.gameType == .wsc {
+            result = [
+                .wswan_language: "english",
+                .wswan_rotate_display: "landscape",
+                .wswan_mono_palette: "default"
+            ]
         }
         return result.mapKeysAndValues({ ($0.key.rawValue, $0.value) })
     }
@@ -544,6 +603,10 @@ enum SpecialCoreOption: String {
                                                                      storeKey: .coreOptionsKey(gameId: game.id, defaultCore: game.defaultCore),
                                                                      bestEfforts: true)?.coreOptionsValue {
             resolvedCoreConfigs += storeCoreConfigs
+        }
+        // SoftGPU stays available; only its rasterizer JIT needs executable memory.
+        if game.gameType == .psp, !LibretroCore.jitAvailable() || !game.jit {
+            resolvedCoreConfigs[Self.ppsspp_software_rendering_jit.rawValue] = "disabled"
         }
         return resolvedCoreConfigs
     }

@@ -21,7 +21,10 @@ class PriceView: BaseView {
         view.delegate = self
         view.isFocusable = true
         view.contentInset = .insets(top: R.Size.ContentSpaceHuge,
-                                    bottom: R.Size.ContentInsetBottom)
+                                    bottom: R.Size.ContentInsetBottom(window: hostingWindow))
+        if UIDevice.isPhoneDuo {
+            view.insetsLayoutMarginsFromSafeArea = false
+        }
         return view
     }()
     
@@ -73,7 +76,9 @@ class PriceView: BaseView {
     }
     
     private func createLayout() -> UICollectionViewLayout {
-        let layout = UICollectionViewCompositionalLayout { sectionIndex, env in
+        let configuration = UICollectionViewCompositionalLayoutConfiguration()
+        configuration.contentInsetsReference = UIDevice.isPhoneDuo ? .none : .safeArea
+        let layout = UICollectionViewCompositionalLayout(sectionProvider: { sectionIndex, env in
             
             //item布局
             let item = NSCollectionLayoutItem(layoutSize: NSCollectionLayoutSize(widthDimension: .fractionalWidth(1),
@@ -85,14 +90,26 @@ class PriceView: BaseView {
             //section布局
             let section = NSCollectionLayoutSection(group: group)
             section.interGroupSpacing = R.Size.ContentSpaceMedium
+            // Description, purchase button, and the three legal labels. A fixed 129 fits
+            // unscaled iOS metrics, but tvOS draws those views 1.5× and the labels fall
+            // outside the footer. Focus search is clipped to the footer frame, so Down
+            // from the button then has nothing in heading.
+            let legalLine = ceil(R.Font.Caption().lineHeight)
+            let footerHeight = R.Size.ContentSpaceHuge
+                + legalLine
+                + R.Size.ContentSpaceSmall
+                + R.Size.ItemHeightMedium
+                + R.Size.ContentSpaceSmall
+                + legalLine
+                + R.Size.ContentSpaceSmall
             let footerItem = NSCollectionLayoutBoundarySupplementaryItem(layoutSize: NSCollectionLayoutSize(widthDimension: .fractionalWidth(1),
-                                                                                                            heightDimension: .absolute(129)),
+                                                                                                            heightDimension: .absolute(footerHeight)),
                                                                          elementKind: UICollectionView.elementKindSectionFooter,
                                                                          alignment: .bottom)
             section.boundarySupplementaryItems.append(footerItem)
             
             return section
-        }
+        }, configuration: configuration)
         return layout
     }
 }
@@ -107,6 +124,16 @@ extension PriceView: UICollectionViewDataSource {
         let cell = collectionView.dequeueReusableCell(withClass: PriceItemCollectionCell.self, for: indexPath)
         let product = products[indexPath.row]
         cell.setData(product: product, isSelected: selectedProduct?.id == product.id)
+        cell.onFocusConfirm = { [weak self] in
+            guard let self else { return false }
+            if let indexPathsForSelectedItems = self.collectionView.indexPathsForSelectedItems {
+                indexPathsForSelectedItems.forEach({
+                    self.collectionView.deselectItem(at: $0, animated: true)
+                })
+            }
+            self.collectionView.selectItem(at: indexPath, animated: true, scrollPosition: [])
+            return false
+        }
         return cell
     }
     
@@ -116,6 +143,7 @@ extension PriceView: UICollectionViewDataSource {
             let info = selectedProduct.purchaseDisplayInfo
             footer.setData(title: info.title, descripton: info.detail, enable: info.enable)
         }
+        footer.buttonContainer.removeTapGestureRecognizers()
         footer.buttonContainer.addTapGesture { [weak self] gesture in
             guard let self = self else { return }
             //购买内购
@@ -128,7 +156,7 @@ extension PriceView: UICollectionViewDataSource {
                     } else {
                         //购买成功
                         self?.needToClosePurchaseView?()
-                        CheersView.makePurchaseCheers()
+                        CheersView.makePurchaseCheers(in: self?.hostingWindowScene)
                     }
                 }
             }

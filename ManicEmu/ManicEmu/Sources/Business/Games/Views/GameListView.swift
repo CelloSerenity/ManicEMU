@@ -8,7 +8,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import RealmSwift
+#if !os(tvOS)
 import Fireworks
+#endif
 
 class GameListView: BaseView {
     lazy var collectionView: BlankSlateCollectionView = {
@@ -22,7 +24,7 @@ class GameListView: BaseView {
         view.dataSource = self
         view.delegate = self
         view.allowsMultipleSelection = true
-        let bottom = R.Size.ContentInsetBottom + R.Size.HomeTabBarSize.height + R.Size.ContentSpaceLarge
+        let bottom = R.Size.ContentInsetBottom(window: hostingWindow) + R.Size.HomeTabBarSize.height + R.Size.ContentSpaceLarge
         view.contentInset = .insets(bottom: bottom)
         view.blankSlateView = GamesListBlankSlateView()
         view.addLongPressGesture(handler: { [weak self] gesture in
@@ -48,8 +50,10 @@ class GameListView: BaseView {
         return view
     }()
     
-    ///点击随机游戏撒花效果
+#if !os(tvOS)
+    /// Confetti when the random-game button is tapped.
     private lazy var fireworks = ClassicFireworkController()
+#endif
     
     private lazy var bottomToolView: ASListToolView = {
         let view = ASListToolView(.defaultTool(otherIcons: [
@@ -67,12 +71,12 @@ class GameListView: BaseView {
                 if index == 0 {
                     //delete
                     if let selectedIndexPaths = self.collectionView.indexPathsForSelectedItems {
-                        GameOption.delete.performAction(with: selectedIndexPaths.compactMap({ self.getGame(at: $0) }))
+                        GameOption.delete.performAction(with: selectedIndexPaths.compactMap({ self.getGame(at: $0) }), in: self.hostingWindowScene)
                     }
                 } else if index == 1 {
                     //skin
                     if let selectedIndexPaths = self.collectionView.indexPathsForSelectedItems {
-                        GameOption.skins.performAction(with: selectedIndexPaths.compactMap({ self.getGame(at: $0) }))
+                        GameOption.skins.performAction(with: selectedIndexPaths.compactMap({ self.getGame(at: $0) }), in: self.hostingWindowScene)
                     }
                 }
             }
@@ -159,10 +163,6 @@ class GameListView: BaseView {
     private var lastToolViewScrollTimestamp: TimeInterval = 0
     private var isToolViewScrollInitialized = false
     private var lastSelectSection = 0
-    private let gamesNavigationBottom = (R.Size.SafeArea.top > 0 ? R.Size.SafeArea.top : R.Size.ContentSpaceLarge) + R.Size.ItemHeightMedium
-    private var gamesToolBottom: CGFloat {
-        gamesNavigationBottom + R.Size.GamesToolViewHeight
-    }
     
     private var notificationTokens = [Any]()
     
@@ -219,6 +219,13 @@ class GameListView: BaseView {
         super.traitCollectionDidChange(previousTraitCollection)
         if traitCollection.userInterfaceStyle != previousTraitCollection?.userInterfaceStyle {
             reloadIndexView()
+        }
+    }
+    
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        if UIDevice.isPhoneDuo {
+            collectionView.reloadData()
         }
     }
     
@@ -323,6 +330,7 @@ class GameListView: BaseView {
                             self.selectionMode = .normalMode
                         }
                     }
+                    self.needToStopManufacturerFilter?()
                 }
                 
                 //如果被修改了则更新视图
@@ -468,6 +476,22 @@ class GameListView: BaseView {
             normalDatas[.ngpc] = ngpcGames.count > 0 ? ngpcGames : nil
         }
         
+        // WSC games can switch to the WS subcategory
+        if let wscGames = normalDatas[.wsc], wscGames.count > 0 {
+            var newWscGames = [Game]()
+            var wsGames = [Game]()
+            for wsc in wscGames {
+                let wscGameType = wsc.getExtraInt(key: ExtraKey.gameTypeCategory.rawValue) ?? 0
+                if wscGameType == 0 {
+                    newWscGames.append(wsc)
+                } else if wscGameType == 1 {
+                    wsGames.append(wsc)
+                }
+            }
+            normalDatas[.wsc] = newWscGames.count > 0 ? newWscGames : nil
+            normalDatas[.ws] = wsGames.count > 0 ? wsGames : nil
+        }
+        
         //hide platform
         let allGameTypes = normalDatas.keys
         for gameType in allGameTypes {
@@ -481,6 +505,8 @@ class GameListView: BaseView {
                 platform = GameType.pce.localizedShortName
             } else if gameType == .ngpc {
                 platform = GameType.ngp.localizedShortName
+            } else if gameType == .ws {
+                platform = GameType.wsc.localizedShortName
             }
             visible = Settings.defalut.getPlatformVisible(platform: platform)
             if !visible {
@@ -559,7 +585,7 @@ class GameListView: BaseView {
     
     private func createLayout() -> UICollectionViewLayout {
         let layout = UICollectionViewCompositionalLayout  { [weak self] sectionIndex, env in
-            guard let self = self else { return nil }
+            guard let self else { return nil }
             let gameType = self.sortDatasKeys()[sectionIndex]
             let itemSpacing = R.Size.ContentSpaceMedium - R.Size.GamesListSelectionEdge*2
             let sectionInsetTop = R.Size.ContentSpaceTiny
@@ -569,8 +595,12 @@ class GameListView: BaseView {
             //group布局
             let group: NSCollectionLayoutGroup
             var column = R.Style.GamesPerRow
-            if UIDevice.isPad {
-                column = (UIDevice.isPadMini ? 4 : 5 )
+            if UIDevice.isPad || UIDevice.isPhoneDuoInnerFullScreen {
+                if let w = self.hostingWindow {
+                    column = min(max((w.width/120).rounded(numberOfDecimalPlaces: -1, rule: .toNearestOrEven), 2), 5)
+                } else {
+                    column = (UIDevice.isPadMini ? 4 : 5 )
+                }
             }
             let widthDimension: NSCollectionLayoutDimension = .fractionalWidth(1/column)
             //item布局
@@ -591,15 +621,18 @@ class GameListView: BaseView {
                 self.coverSizes[gameType] = coverSize
             }
             
+            // Space above the card so the focus lift clears a pinned header.
+            // The group grows by this amount; the item stays at the calculated card height.
+            let focusLiftInset = R.Size.ContentSpaceExtraSmall / 2
             let item = NSCollectionLayoutItem(layoutSize: NSCollectionLayoutSize(widthDimension: widthDimension,
                                                                                  heightDimension: .absolute(itemEstimatedHeight)))
             group = NSCollectionLayoutGroup.horizontal(layoutSize: NSCollectionLayoutSize(widthDimension: .fractionalWidth(1),
-                                                                                          heightDimension: .absolute(itemEstimatedHeight)),
+                                                                                          heightDimension: .absolute(itemEstimatedHeight + focusLiftInset)),
                                                        subitem: item, count: Int(column))
             
             group.interItemSpacing = NSCollectionLayoutSpacing.fixed(itemSpacing)
             let groupHorizontalInset = R.Size.ContentSpaceMedium-R.Size.GamesListSelectionEdge
-            group.contentInsets = NSDirectionalEdgeInsets(top: 0,
+            group.contentInsets = NSDirectionalEdgeInsets(top: focusLiftInset,
                                                           leading: groupHorizontalInset,
                                                           bottom: 0,
                                                           trailing: groupHorizontalInset)
@@ -705,7 +738,12 @@ class GameListView: BaseView {
         }
         indexView.reloadData()
         indexView.deselectCurrentItem()
-        indexView.selectItem(at: 0)
+        var willSelectedSection = indexView.selectedSection
+        while willSelectedSection != 0,
+              willSelectedSection > collectionView.numberOfSections {
+            willSelectedSection -= 1
+        }
+        indexView.selectItem(at: willSelectedSection)
         indexView.isHidden = R.Style.GamesHideScrollIndicator
     }
     
@@ -756,6 +794,11 @@ class GameListView: BaseView {
                 return true
             }
             
+            if gameType == .ws,
+               games.where({ $0.gameType == .wsc }).filter({ ($0.getExtraInt(key: ExtraKey.gameTypeCategory.rawValue) ?? 0) == 1 }).count > 0 {
+                return true
+            }
+            
             if games.count(where: { $0.gameType == gameType }) > 0 {
                 return true
             }
@@ -790,6 +833,19 @@ class GameListView: BaseView {
         return Set<GameOption>([.genHomeMenu, .delete]).contains(item)
     }
     
+    func scrollToLastGame() {
+        guard isGamesExist else { return }
+        let lastSection = collectionView.lastSection
+        let itemCounts = collectionView(collectionView, numberOfItemsInSection: lastSection)
+        if itemCounts > 0 {
+            collectionView.safeScrollToItem(at: IndexPath(row: itemCounts-1, section: lastSection), at: .bottom, animated: true)
+        }
+    }
+    
+    func scrollToFirstGame() {
+        guard isGamesExist else { return }
+        collectionView.safeScrollToItem(at: IndexPath(row: 0, section: 0), at: .top, animated: true)
+    }
 }
 
 extension GameListView: UICollectionViewDataSource {
@@ -803,6 +859,7 @@ extension GameListView: UICollectionViewDataSource {
         predefinedOrder.insert(.turbografx_cd, at: predefinedOrder.firstIndex(of: .turbografx_16)!)
         predefinedOrder.insert(.supergrafx, at: predefinedOrder.firstIndex(of: .turbografx_cd)!)
         predefinedOrder.insert(.ngpc, at: predefinedOrder.firstIndex(of: .ngp)!)
+        predefinedOrder.insert(.ws, at: predefinedOrder.firstIndex(of: .wsc)! + 1)
         let sortedKeys: [GameType] = predefinedOrder.filter { (isSearchMode ? searchDatas : normalDatas).keys.contains($0) }
         return sortedKeys
     }
@@ -895,6 +952,10 @@ extension GameListView: UICollectionViewDataSource {
                         if gameTypeCategory == 1 {
                             coverGameType = .ngpc
                         }
+                    } else if game.gameType == .wsc {
+                        if gameTypeCategory == 1 {
+                            coverGameType = .ws
+                        }
                     }
                 }
             }
@@ -965,11 +1026,13 @@ extension GameListView: UICollectionViewDataSource {
             header.randomButton.didTapButton = { [weak self, weak header] in
                 guard let self = self else { return }
                 guard let header = header else { return }
+#if !os(tvOS)
                 self.fireworks.addFireworks(count: 4, around: header.randomButton)
+#endif
                 let randomSection = Int(arc4random()) % self.normalDatas.count
                 if let games = self.normalDatas[self.sortDatasKeys()[randomSection]] {
                     let randomGame = games[Int(arc4random()) % games.count]
-                    randomGame.handleTapAction(forceQuick: true)
+                    randomGame.handleTapAction(forceQuick: true, in: self.hostingWindowScene)
                 }
             }
             return header
@@ -1027,7 +1090,7 @@ extension GameListView: UICollectionViewDelegate {
         }
         
         if let game = getGame(at: indexPath) {
-            game.handleTapAction()
+            game.handleTapAction(in: hostingWindowScene)
         }
         return false
     }
@@ -1108,7 +1171,7 @@ private extension GameListView {
     
     func updateToolViewVisibility(for scrollView: UIScrollView) {
         guard UIDevice.isPhone,
-        scrollView.contentSize.height >= R.Size.WindowHeight else { return }
+              scrollView.contentSize.height >= (hostingWindow?.height ?? R.Size.ApplicationWindowSize.height) else { return }
         
         let contentOffsetY = clampedContentOffsetY(for: scrollView)
         let now = CACurrentMediaTime()

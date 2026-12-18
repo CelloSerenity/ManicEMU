@@ -48,11 +48,15 @@ class Skin: Object, ObjectUpdatable {
     
     var fileURL: URL {
         if skinType == .default, let core = gameType.manicEmuCore {
+            #if os(tvOS)
+            return core.resourceBundle.url(forResource: core.name + "_TV", withExtension: "manicskin")!
+            #else
             return core.resourceBundle.url(forResource: core.name, withExtension: "manicskin")!
+            #endif
         } else if let filePath = skinData?.filePath {
             return filePath
         }
-        //这里没什么用 如果返回下面的地址 说明该皮肤不可用 或者 是嵌入式manic皮肤
+        // Fallback path: reaching here means the skin is unavailable, or it is an embedded manic skin.
         return URL(fileURLWithPath: R.Path.Resource.appendingPathComponent(fileName))
     }
     
@@ -102,8 +106,20 @@ class Skin: Object, ObjectUpdatable {
     }
     
     var supportShortcut: Bool {
-        skinType == .default || isKeyboardSkin || identifier == R.Strings.WiimoteSkinIdentifier 
+        skinType == .default ||
+        isKeyboardSkin ||
+        identifier == R.Strings.WiimoteSkinIdentifier ||
+        isPokeDaisySkin
     }
+    
+    var isPokeDaisySkin: Bool {
+        identifier == R.Strings.PokeDaisyGBSkinIdentifier ||
+        identifier == R.Strings.PokeDaisyGBCSkinIdentifier ||
+        identifier == R.Strings.PokeDaisyGBASkinIdentifier
+    }
+    
+    var previewPortraitTraits: ControllerSkin.Traits? = nil
+    var previewLandscapeTraits: ControllerSkin.Traits? = nil
     
     /// Drop stale `.buildIn` rows iCloud restored after a bundle skin file (hash PK) changed.
     /// Default / PlayCase are local-only (`isSyncable`); imported skins are user data. Runs once per app version.

@@ -62,8 +62,8 @@ class GameCoverScrapingView: BaseView {
         }
     }
     
-    convenience init(showClose: Bool) {
-        self.init(parameters: showClose)!
+    convenience init(games: [Game], showClose: Bool) {
+        self.init(parameters: games, showClose)!
     }
     
     @MainActor required init?(coder: NSCoder) {
@@ -92,7 +92,8 @@ class GameCoverScrapingView: BaseView {
             sections: getSections(),
             bottom: getBottom(),
             backgroundColor: .clear,
-            pageInsets: .insets(top: R.Size.SheetGrabberTopInset)
+            listInsets: .insets(bottom: R.Size.ContentInsetBottomForSettingPage(showAsDetail: ((UIDevice.isPad || UIDevice.isTV) && !showClose) || UIDevice.isPhoneDuoInnerFullScreen)),
+            pageInsets: .insets(top: showClose ? R.Size.SheetGrabberTopInset : R.Size.ContentInsetTop(window: hostingWindow))
         )
     }
     

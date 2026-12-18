@@ -102,6 +102,7 @@ class GameCoverView: BaseView {
         updateStyle(style,
                     gameType: game.gameType,
                     scalePlatform: scalePlatform,
+                    coverSize: coverSize,
                     gameTypeCategory: gameTypeCategory)
         
         if !R.Style.GameHideRating {
@@ -134,7 +135,8 @@ class GameCoverView: BaseView {
         imageView.contentMode = .center
         updateStyle(style,
                     gameType: gameType,
-                    scalePlatform: scalePlatform)
+                    scalePlatform: scalePlatform,
+                    coverSize: CGSize(150))
         if R.Style.GameHideRating {
             ratingView.isHidden = true
         } else {
@@ -150,9 +152,14 @@ class GameCoverView: BaseView {
     func updateStyle(_ style: CoverStyle,
                      gameType: GameType,
                      scalePlatform: Bool = true,
+                     coverSize: CGSize,
                      gameTypeCategory: Int = 0) {
         self.style = style
-        platformView.image = Self.getPlatformImage(gameType: gameType, style: style, scalePlatform: scalePlatform, gameTypeCategory: gameTypeCategory)
+        platformView.image = Self.getPlatformImage(gameType: gameType,
+                                                   style: style,
+                                                   scalePlatform: scalePlatform,
+                                                   coverSize: coverSize,
+                                                   gameTypeCategory: gameTypeCategory)
         switch style {
         case .style1:
             imageView.snp.remakeConstraints { make in
@@ -204,9 +211,14 @@ class GameCoverView: BaseView {
     }
     
     private static var platformImageCaches = [String: UIImage?]()
-    static func getPlatformImage(gameType: GameType, style: CoverStyle, scalePlatform: Bool = true, gameTypeCategory: Int = 0) -> UIImage? {
+    static func getPlatformImage(gameType: GameType,
+                                 style: CoverStyle,
+                                 scalePlatform: Bool = true,
+                                 coverSize: CGSize,
+                                 gameTypeCategory: Int = 0) -> UIImage? {
         guard style != .style1 else { return nil }
-        let key = gameType.rawValue + "_\(style.rawValue)" + (UIDevice.isPhone && !UIDevice.isLandscape && scalePlatform ? "_\(R.Style.GamesPerRow)" : "") + "_\(gameTypeCategory)"
+        guard coverSize != .zero else { return nil }
+        let key = gameType.rawValue + "_\(style.rawValue)" + (scalePlatform ? "_\(coverSize)" : "") + "_\(gameTypeCategory)"
         if let image = GameCoverView.platformImageCaches[key] {
             return image
         } else {
@@ -287,6 +299,8 @@ class GameCoverView: BaseView {
                 image = style == .style2 ? R.image.xbox360_cover_v() : R.image.xbox360_cover_h()
             } else if gameType == .j2me {
                 image = style == .style2 ? R.image.j2me_cover_v() : R.image.j2me_cover_h()
+            } else if gameType == .flash {
+                image = style == .style2 ? R.image.flash_cover_v() : R.image.flash_cover_h()
             } else if gameType == .doom {
                 image = style == .style2 ? R.image.doom_cover_v() : R.image.doom_cover_h()
             } else if gameType == .dos {
@@ -297,7 +311,7 @@ class GameCoverView: BaseView {
                 } else if gameTypeCategory == 2 {
                     image = style == .style2 ? R.image.win98_cover_v() : R.image.win98_cover_h()
                 }   
-            } else if gameType == .xbox360 {
+            } else if gameType == .xbox {
                 image = style == .style2 ? R.image.xbox_cover_v() : R.image.xbox_cover_h()
             } else if gameType == .symbian {
                 image = style == .style2 ? R.image.symbian_cover_v() : R.image.symbian_cover_h()
@@ -321,15 +335,30 @@ class GameCoverView: BaseView {
                 } else if gameTypeCategory == 1 {
                     image = style == .style2 ? R.image.ngp_color_cover_v() : R.image.ngp_color_cover_h()
                 }
+            } else if gameType == .wsc {
+                if gameTypeCategory == 0 {
+                    image = style == .style2 ? R.image.wsc_cover_v() : R.image.wsc_cover_h()
+                } else if gameTypeCategory == 1 {
+                    image = style == .style2 ? R.image.ws_cover_v() : R.image.ws_cover_h()
+                }
+            } else if gameType == .ws {
+                image = style == .style2 ? R.image.ws_cover_v() : R.image.ws_cover_h()
             } else if gameType == .c64 {
                 image = style == .style2 ? R.image.c64_cover_v() : R.image.c64_cover_h()
             } else if gameType == .amiga {
                 image = style == .style2 ? R.image.amiga_cover_v() : R.image.amiga_cover_h()
             } else if gameType == .ps2 {
                 image = style == .style2 ? R.image.ps2_cover_v() : R.image.ps2_cover_h()
+            } else if gameType == .wiiu {
+                image = style == .style2 ? R.image.wiiu_cover_v() : R.image.wiiu_cover_h()
+            } else if gameType == .psv {
+                image = style == .style2 ? R.image.psv_cover_v() : R.image.psv_cover_h()
             }
-            if UIDevice.isPhone, !UIDevice.isLandscape, scalePlatform, R.Style.GamesPerRow != 2, let unwrapImage = image {
-                image = unwrapImage.scaled(toWidth: unwrapImage.size.width * (1/(R.Style.GamesPerRow-1)))
+            if scalePlatform,
+                coverSize != .zero,
+                coverSize.width <= 150,
+                let unwrapImage = image {
+                image = unwrapImage.scaled(toWidth: unwrapImage.size.width * coverSize.width/150)
             }
             GameCoverView.platformImageCaches[key] = image
             return image

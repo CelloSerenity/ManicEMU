@@ -21,7 +21,7 @@ class SettingsTopView: BaseView {
     }
     
     func updateViewsConstraints() {
-        if UIDevice.isPhone, UIDevice.isLandscape {
+        if (UIDevice.isPhone && !UIDevice.isPhoneDuoInnerFullScreen), preferredLayoutStyle == .landscape {
             membershipView.snp.remakeConstraints { make in
                 make.leading.top.bottom.equalToSuperview()
             }
@@ -33,7 +33,7 @@ class SettingsTopView: BaseView {
         } else {
             membershipView.snp.remakeConstraints { make in
                 make.leading.top.trailing.equalToSuperview()
-                make.height.equalTo(120)
+                make.height.equalTo(sizeScaled(120.0))
             }
             adventureCardView.snp.remakeConstraints { make in
                 make.leading.bottom.trailing.equalToSuperview()

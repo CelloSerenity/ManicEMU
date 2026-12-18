@@ -8,7 +8,6 @@
 
 import UIKit
 import RealmSwift
-import BetterSegmentedControl
 import IceCream
 
 class AddTriggerButtonView: BaseView {
@@ -53,6 +52,7 @@ class AddTriggerButtonView: BaseView {
                                                                        titleIcon: .symbolImage(R.image.triggerpro_iconSymbols())),
                                         sections: getSections(),
                                         backgroundColor: .clear,
+                                        listInsets: .insets(bottom: R.Size.ContentInsetBottom(window: hostingWindow)),
                                         pageInsets: .insets(top: R.Size.SheetGrabberTopInset)))
         
         view.didActionOccurred = { [weak self] action in

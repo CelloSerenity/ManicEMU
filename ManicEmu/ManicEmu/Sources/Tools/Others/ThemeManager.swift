@@ -52,6 +52,12 @@ class ThemeManager {
         updateGamelist()
     }
     
+    /// Release the Theme observer so a storage-mode swap can close the Realm it came from.
+    func stopObserving() {
+        (themeUpdateToken as? NotificationToken)?.invalidate()
+        themeUpdateToken = nil
+    }
+    
     private func updateIcon(isSetup: Bool = false) {
         Log.debug("开始更新图标")
         let theme = Theme.defalut
@@ -89,7 +95,7 @@ class ThemeManager {
             if self.mainColor.hexString != mainColor.hexString {
                 self.mainColor = mainColor
                 //刷新整个系统的外观 会驱使traitCollectionDidChange方法进行调用
-                if let userInterfaceStyle = ApplicationSceneDelegate.applicationWindow?.traitCollection.userInterfaceStyle {
+                if let userInterfaceStyle = UIWindow.applicationWindow?.traitCollection.userInterfaceStyle {
                     if userInterfaceStyle == .dark {
                         ThemeManager.updateUserInterfaceStyle(.light)
                     } else {

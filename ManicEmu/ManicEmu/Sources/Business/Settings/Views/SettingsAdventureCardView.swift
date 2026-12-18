@@ -11,7 +11,7 @@ import RealmSwift
 
 class SettingsAdventureCardView: BaseView {
     
-    private static let avatarSize = CGSize(100)
+    private static let avatarSize = CGSize(sizeScaled(100.0))
     private let titleLabel = ASLabelView(text: .init(attributes: .init(text: R.string.localizable.adventurerCard(),
                                                                        color: R.Color.LabelSecondary,
                                                                        font: R.Font.Subheadline(emphasis: true))))
@@ -29,7 +29,7 @@ class SettingsAdventureCardView: BaseView {
         view.layerBorderWidth = R.Size.Border
         view.isUserInteractionEnabled = true
         view.enablePressEffect = true
-        view.enableFocusEffects = false
+        view.focusEffectStyle = .roundCorner
         return view
     }()
     
@@ -165,7 +165,7 @@ class SettingsAdventureCardView: BaseView {
         if let data = Settings.defalut.avatar?.storedData(), let image = UIImage(data: data) {
             sources.append(.editImage(image))
         }
-        ImageFetcher.showCommonFetcher(sources: sources) { [weak self] image, _ in
+        ImageFetcher.showCommonFetcher(sources: sources, in: hostingWindowScene) { [weak self] image, _ in
             guard let self, let image else { return }
             self.persistAvatar(image)
         }
@@ -181,14 +181,16 @@ class SettingsAdventureCardView: BaseView {
     }
     
     private func editNickname() {
+        let maxTextSize = sizeScaled(30)
         LimitedTextInputView.show(title: R.string.localizable.nickname(),
                                   text: Settings.nickname,
                                   placeholder: Settings.defaultNickname,
-                                  limitedType: .normal(maxTextSize: 30)) { [weak self] result in
+                                  limitedType: .normal(maxTextSize: Int(maxTextSize)),
+                                  confirmAction: { [weak self] result in
             guard let nickname = result as? String else { return }
             Settings.defalut.updateExtra(key: ExtraKey.nickname.rawValue, value: nickname)
             self?.reloadNickname()
-        }
+        })
     }
     
     // MARK: - Data
@@ -239,7 +241,7 @@ private class AdventureInfoRowView: BaseView {
         addSubviews([accentView, labelView])
         accentView.snp.makeConstraints { make in
             make.top.leading.bottom.equalToSuperview()
-            make.width.equalTo(3)
+            make.width.equalTo(sizeScaled(3))
         }
         labelView.snp.makeConstraints { make in
             make.leading.equalTo(accentView.snp.trailing).offset(R.Size.ContentSpaceExtraSmall)

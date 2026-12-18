@@ -10,7 +10,44 @@
 struct SettingItem {
     
     enum ItemType: String {
-        case appearance, theme, quickGame, autoSaveState, skin, airPlay, iCloud, fullScreenWhenConnectController, bios, respectSilentMode, onlinePlay, rumble, skinSound, retro, triggerPro, jit, shaders, globalCoreSwitch, FAQ, feedback, qq, telegram, discord, about, shareApp, clearCache, language, userAgreement, privacyPolicy, featuredItems, coverScraping
+        case appearance,
+             theme,
+             quickGame,
+             autoSaveState,
+             skin,
+             airPlay,
+             iCloud,
+             fullScreenWhenConnectController,
+             bios,
+             respectSilentMode,
+             onlinePlay,
+             rumble,
+             skinSound,
+             retro,
+             triggerPro,
+             jit,
+             shaders,
+             globalCoreSwitch,
+             FAQ,
+             feedback,
+             qq,
+             telegram,
+             discord,
+             about,
+             shareApp,
+             clearCache,
+             language,
+             userAgreement,
+             privacyPolicy,
+             featuredItems,
+             coverScraping,
+             resetTips,
+             /// tvOS: switch between Transfer and the on-device library. iCloud sync is a setting of that library.
+             tvMode,
+             /// tvOS: browse Documents from a web browser.
+             tvDocuments,
+             /// iOS: host a Manic EMU session for Apple TV.
+             appleTV
     }
     
     var type: ItemType
@@ -20,7 +57,7 @@ struct SettingItem {
         var enablePressEffect = false
         //icon
         styles.append(.icon(icon,
-                            iconSize: R.Size.ButtonExtraExtraSmall))
+                            iconSize: .fixSize(CGSize(R.Size.ButtonExtraExtraSmall))))
         //title
         styles.append(.title(.largeText(title)))
         //detail
@@ -101,18 +138,20 @@ struct SettingItem {
             [R.Color.Purple]
         case .theme, .onlinePlay, .FAQ, .featuredItems:
             [R.Color.Orange]
-        case .autoSaveState, .rumble, .feedback:
+        case .autoSaveState, .rumble, .feedback, .resetTips:
             [R.Color.Green]
         case .skin, .skinSound, .about:
             [R.Color.Pink]
         case .airPlay, .qq, .telegram, .shareApp, .coverScraping:
             [R.Color.Indigo]
-        case .quickGame, .iCloud, .triggerPro, .clearCache:
+        case .quickGame, .iCloud, .triggerPro, .clearCache, .tvDocuments:
             [R.Color.Yellow]
         case .fullScreenWhenConnectController, .jit, .language:
             [R.Color.Cyan]
         case .bios, .shaders, .userAgreement:
             [R.Color.Magenta]
+        case .tvMode, .appleTV:
+            [R.Color.Cyan]
         case .retro:
             [R.Color.Indigo, R.Color.Yellow]
         }
@@ -182,6 +221,14 @@ struct SettingItem {
             ASIcon.symbolImage(R.image.core_iconSymbols(), colors: iconColors)
         case .coverScraping:
             ASIcon.symbolImage(R.image.cover_iconSymbols(), colors: iconColors)
+        case .resetTips:
+            ASIcon.symbol(.textBubble, colors: iconColors)
+        case .tvMode:
+            ASIcon.symbol(.externaldrive, colors: iconColors)
+        case .tvDocuments:
+            ASIcon.symbol(.folder, colors: iconColors)
+        case .appleTV:
+            ASIcon.symbol(.appletv, colors: iconColors)
         }
     }
     
@@ -249,6 +296,14 @@ struct SettingItem {
             R.string.localizable.globalCoreSwitch()
         case .coverScraping:
             R.string.localizable.coverScraping()
+        case .resetTips:
+            R.string.localizable.resetTips()
+        case .tvMode:
+            R.string.localizable.tvStorageModeTitle()
+        case .tvDocuments:
+            R.string.localizable.tvDocumentsTitle()
+        case .appleTV:
+            R.string.localizable.appleTVHostTitle()
         }
     }
     
@@ -271,6 +326,40 @@ struct SettingItem {
             return Settings.appearance.desc
         } else if type == .triggerPro {
             return R.string.localizable.triggerProDesc()
+        } else if type == .iCloud {
+#if SIDE_LOAD
+            return R.string.localizable.iCloudNotEnable()
+#else
+            if !Settings.defalut.iCloudSyncEnable {
+                return R.string.localizable.iCloudNotEnable()
+            }
+            let progress = FilesSyncManager.shared.progress
+            switch progress.phase {
+            case .idle:
+                return R.string.localizable.iCloudSynced()
+            case .paused:
+                return R.string.localizable.iCloudSyncPaused()
+            case .unavailable:
+                return R.string.localizable.iCloudNotEnable()
+            case .scanning, .syncing:
+                if progress.totalCount > 0 {
+                    return R.string.localizable.iCloudSyncing() + " " + R.string.localizable.iCloudSyncProgressFormat(progress.completedCount, progress.totalCount)
+                }
+                return R.string.localizable.iCloudSyncing()
+            }
+#endif
+        } else if type == .resetTips {
+            return R.string.localizable.resetTipsDesc()
+        } else if type == .appleTV {
+            return R.string.localizable.appleTVHostDetail()
+        } else if type == .tvMode {
+            #if os(tvOS)
+            return TVStorage.shared.modeSummary
+            #else
+            return nil
+            #endif
+        } else if type == .tvDocuments {
+            return R.string.localizable.tvDocumentsDetail()
         }
         return nil
     }

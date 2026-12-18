@@ -52,10 +52,10 @@ class GameInfoDetailView: BaseView {
                                             sizeStyle: .fixHeight(R.Size.ButtonLarge,
                                                                   insets: .init(horizontal: R.Size.ItemHeightMedium*2,
                                                                                 vertical: R.Size.ContentSpaceSmall*2))))
-        view.enableFocusEffects = false
+        view.focusEffectStyle = .roundCorner
         view.didTapButton = { [weak self] in
             guard let self = self else { return }
-            self.game.handleTapAction(forceQuick: true)
+            self.game.handleTapAction(forceQuick: true, in: self.hostingWindowScene)
         }
         view.isAccessibilityElement = true
         view.accessibilityLabel = R.string.localizable.startGameTitle()
@@ -81,7 +81,7 @@ class GameInfoDetailView: BaseView {
                              confirmAction: { [weak self] in
                 guard let self else { return }
                 self.game.safeMode = true
-                self.game.handleTapAction(forceQuick: true)
+                self.game.handleTapAction(forceQuick: true, in: self.hostingWindowScene)
             })
         }
         view.isAccessibilityElement = true
@@ -171,6 +171,9 @@ class GameInfoDetailView: BaseView {
                 Game.change { _ in
                     self.game.aliasName = text
                 }
+#if os(tvOS)
+                TVTopShelfPublisher.shared.publish()
+#endif
                 self.titleLabel.text = text
             }
         })

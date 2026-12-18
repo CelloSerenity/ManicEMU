@@ -10,7 +10,6 @@
 import Device
 
 class FeaturesCell: UICollectionViewCell {
-    private var viewAlongsideTransitionNotification: Any? = nil
     
     private var titleLabel: UILabel = {
         let view = UILabel()
@@ -20,19 +19,16 @@ class FeaturesCell: UICollectionViewCell {
     }()
     
     var questionButton: SymbolButton = {
-        let view = SymbolButton(image: UIImage(symbol: .questionmarkCircleFill, size: 12, color: R.Color.LabelPrimary.forceStyle(.dark)))
+        let view = SymbolButton(image: UIImage(symbol: .questionmarkCircleFill, size: sizeScaled(12), color: R.Color.LabelPrimary.forceStyle(.dark)))
         view.backgroundColor = .clear
+        view.focusEffectStyle = .roundCorner
+        view.isFocusable = false
         return view
     }()
     
     private var iconImageView: UIImageView = {
         let view = UIImageView()
         view.contentMode = .center
-        if Device.size().rawValue < Size.screen5_8Inch.rawValue {
-            view.transform = CGAffineTransform(scaleX: 0.6, y: 0.6)
-        } else if UIDevice.isPad, UIDevice.isLandscape {
-            view.transform = CGAffineTransform(scaleX: 0.65, y: 0.65)
-        }
         return view
     }()
     
@@ -49,14 +45,14 @@ class FeaturesCell: UICollectionViewCell {
             label.snp.makeConstraints { make in
                 make.leading.equalToSuperview().offset(x)
                 make.top.equalToSuperview().offset(y)
-                make.width.lessThanOrEqualTo(120*(Device.size().rawValue < Size.screen5_8Inch.rawValue ? 0.6 : 1))
+                make.width.lessThanOrEqualTo(sizeScaled(120)*(Device.size().rawValue < Size.screen5_8Inch.rawValue ? 0.6 : 1))
             }
         }
-        makeLabel(string: R.string.localizable.advanceFeatureDescLabel1(), x: 14, y: 51)
-        makeLabel(string: R.string.localizable.advanceFeatureDescLabel2(), x: 174, y: 51)
-        makeLabel(string: R.string.localizable.advanceFeatureDescLabel3(), x: 338, y: 51)
-        makeLabel(string: R.string.localizable.advanceFeatureDescLabel4(), x: 93, y: 143)
-        makeLabel(string: R.string.localizable.advanceFeatureDescLabel5(), x: 257, y: 143)
+        makeLabel(string: R.string.localizable.advanceFeatureDescLabel1(), x: sizeScaled(14), y: sizeScaled(51))
+        makeLabel(string: R.string.localizable.advanceFeatureDescLabel2(), x: sizeScaled(174), y: sizeScaled(51))
+        makeLabel(string: R.string.localizable.advanceFeatureDescLabel3(), x: sizeScaled(338), y: sizeScaled(51))
+        makeLabel(string: R.string.localizable.advanceFeatureDescLabel4(), x: sizeScaled(93), y: sizeScaled(143))
+        makeLabel(string: R.string.localizable.advanceFeatureDescLabel5(), x: sizeScaled(257), y: sizeScaled(143))
         return view
     }()
     
@@ -70,17 +66,24 @@ class FeaturesCell: UICollectionViewCell {
     
     override func layoutSubviews() {
         super.layoutSubviews()
+        if Device.size().rawValue < Size.screen5_8Inch.rawValue || UIDevice.isPhoneDuoSplitView {
+            if preferredLayoutStyle == .landscape {
+                iconImageView.transform = CGAffineTransform(scaleX: 1, y: 1)
+            } else {
+                iconImageView.transform = CGAffineTransform(scaleX: 0.6, y: 0.6)
+            }
+        } else if UIDevice.isPad || UIDevice.isTV {
+            if preferredLayoutStyle == .landscape {
+                iconImageView.transform = CGAffineTransform(scaleX: 0.65, y: 0.65)
+            } else {
+                iconImageView.transform = CGAffineTransform(scaleX: 1, y: 1)
+            }
+        }
         gradientMaskLayer.frame = self.bounds
         if enableAnimation {
             startAnimation()
         } else {
             stopAnimation()
-        }
-    }
-    
-    deinit {
-        if let viewAlongsideTransitionNotification {
-            NotificationCenter.default.removeObserver(viewAlongsideTransitionNotification)
         }
     }
     
@@ -117,7 +120,7 @@ class FeaturesCell: UICollectionViewCell {
             make.centerY.equalToSuperview()
         }
         
-        let titleRightView = UIImageView(image: R.image.customLaurelLeading()?.applySymbolConfig(font: UIFont.systemFont(ofSize: 16, weight: .bold), color: R.Color.LabelPrimary.forceStyle(.dark)))
+        let titleRightView = UIImageView(image: R.image.customLaurelLeading()?.applySymbolConfig(font: UIFont.systemFont(ofSize: sizeScaled(16), weight: .bold), color: R.Color.LabelPrimary.forceStyle(.dark)))
         titleRightView.semanticContentAttribute = .forceLeftToRight
         if !Locale.isRTLLanguage {
             titleRightView.transform = CGAffineTransform(scaleX: -1, y: 1)
@@ -151,27 +154,6 @@ class FeaturesCell: UICollectionViewCell {
             make.centerX.equalToSuperview()
             make.bottom.equalToSuperview().offset(-R.Size.ItemHeightMicro)
         }
-        
-        viewAlongsideTransitionNotification = NotificationCenter.default.addObserver(forName: R.NotificationName.ViewAlongsideTransition,
-                                                                                     object: nil,
-                                                                                     queue: .main,
-                                                                                     using: { [weak self] _ in
-            guard let self else { return }
-            if Device.size().rawValue < Size.screen5_8Inch.rawValue {
-                if UIDevice.isLandscape {
-                    self.iconImageView.transform = CGAffineTransform(scaleX: 1, y: 1)
-                } else {
-                    self.iconImageView.transform = CGAffineTransform(scaleX: 0.6, y: 0.6)
-                }
-            } else if UIDevice.isPad {
-                if UIDevice.isLandscape {
-                    self.iconImageView.transform = CGAffineTransform(scaleX: 0.65, y: 0.65)
-                } else {
-                    self.iconImageView.transform = CGAffineTransform(scaleX: 1, y: 1)
-                }
-            }
-        })
-        
     }
     
     required init?(coder: NSCoder) {
@@ -203,6 +185,8 @@ class FeaturesCell: UICollectionViewCell {
         } else {
             serviceListView.isHidden = true
         }
+        
+        questionButton.removeTapGestureRecognizers()
         questionButton.addTapGesture { gesture in
             switch type {
             case .advance:
@@ -232,6 +216,7 @@ class FeaturesCell: UICollectionViewCell {
                                  cancelTitle: R.string.localizable.confirmTitle())
             }
         }
+        
         if Device.size().rawValue < Size.screen5_8Inch.rawValue {
             serviceListView.isHidden = true
         }
@@ -242,17 +227,18 @@ class FeaturesCell: UICollectionViewCell {
         stopAnimation()
         var offset: CGFloat
         let animation = CABasicAnimation(keyPath: "position.x")
-        if UIDevice.isPad {
-            offset = (UIDevice.isLandscape ? R.Size.WindowHeight * 0.9 * 9 / 16 : R.Size.WindowWidth * 0.6)  - iconImageView.width
+        let windowSize = hostingWindow?.size ?? R.Size.ApplicationWindowSize
+        if UIDevice.isPad || UIDevice.isTV {
+            offset = (preferredLayoutStyle == .landscape ? windowSize.height * 0.9 * 9 / 16 : windowSize.width * 0.6)  - iconImageView.width
         } else {
-            if UIDevice.isLandscape {
-                offset = R.Size.WindowWidth/2 - iconImageView.width
+            if preferredLayoutStyle == .landscape {
+                offset = windowSize.width/2 - iconImageView.width
             } else {
-                offset = R.Size.WindowWidth - iconImageView.width
+                offset = windowSize.width - iconImageView.width
             }
         }
         
-        let defaultDistance = Device.size().rawValue < Size.screen5_8Inch.rawValue ? 80.0 : 50.0
+        let defaultDistance = Device.size().rawValue < Size.screen5_8Inch.rawValue ? sizeScaled(80.0) : sizeScaled(50.0)
         let distance = offset < defaultDistance ? defaultDistance : offset
         let currentPosition = iconImageView.center.x - distance
         animation.fromValue = currentPosition

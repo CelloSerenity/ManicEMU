@@ -25,14 +25,14 @@ class SettingsViewController: BaseViewController {
     
     private lazy var detailContentView: UIView = {
         let view = UIView()
-        view.backgroundColor = R.Color.BackgroundPrimary
+        view.backgroundColor = UIDevice.isTV ? .clear : R.Color.BackgroundPrimary
         return view
     }()
     
     override func viewDidLoad() {
         super.viewDidLoad()
         
-        if UIDevice.isPhone {
+        if UIDevice.isPhone && !UIDevice.isPhoneDuoInnerFullScreen {
             view.addSubview(settingsListView)
             settingsListView.snp.makeConstraints { make in
                 make.top.bottom.equalToSuperview()
@@ -40,8 +40,38 @@ class SettingsViewController: BaseViewController {
             }
         } else {
             view.addSubview(settingsListView)
-            view.backgroundColor = UIColor(.dm, light: .white, dark: .black)
-            settingsListView.backgroundColor = R.Color.BackgroundPrimary
+            view.backgroundColor = UIDevice.isTV ? .clear : UIColor(.dm, light: .white, dark: .black)
+            settingsListView.backgroundColor = UIDevice.isTV ? .clear : R.Color.BackgroundPrimary
+            // Pin edges before the first layout pass. The split layout is applied in
+            // viewDidLayoutSubviews; until then a zero frame keeps width/height == 0
+            // autoresizing constraints that fight the navigation bar.
+            settingsListView.snp.makeConstraints { make in
+                make.top.bottom.equalToSuperview()
+                make.leading.trailing.equalTo(view.safeAreaLayoutGuide)
+            }
+            setupDetailContent()
+        }
+    }
+    
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        if (UIDevice.isPad || UIDevice.isTV || UIDevice.isPhoneDuoInnerFullScreen), hostingWindow != nil {
+            updateViewsForLargeScreen()
+        } else if UIDevice.isPhoneDuo {
+            removeMultiColumnViews()
+            settingsListView.snp.remakeConstraints { make in
+                make.top.bottom.equalToSuperview()
+                if UIDevice.isPhoneDuoCompactWidth {
+                    make.leading.trailing.equalTo(view.safeAreaLayoutGuide)
+                } else {
+                    make.leading.trailing.equalToSuperview()
+                }
+            }
+        }
+    }
+    
+    private func setupDetailContent() {
+        if settingsListView.didTapDetailView == nil {
             settingsListView.didTapDetailView = { [weak self] view in
                 guard let self = self else { return }
                 self.detailContentView.subviews.forEach { $0.removeFromSuperview() }
@@ -50,32 +80,74 @@ class SettingsViewController: BaseViewController {
                     make.edges.equalToSuperview()
                 }
             }
-            settingsListView.snp.makeConstraints { make in
-                make.leading.top.bottom.equalToSuperview()
-                make.width.equalTo(R.Size.SideMenuWidth*1.2)
-            }
-            
-            view.addSubview(cornerMaskViewForiPad)
-            cornerMaskViewForiPad.snp.makeConstraints { make in
-                make.edges.equalTo(settingsListView)
-            }
-            
-            view.addSubview(detailContentView)
-            detailContentView.snp.makeConstraints { make in
-                make.top.trailing.bottom.equalToSuperview()
-                make.leading.equalTo(settingsListView.snp.trailing).offset(R.Size.ContentSpaceMedium)
-            }
-            
-            view.addSubview(detailMaskViewForiPad)
-            detailMaskViewForiPad.snp.makeConstraints { make in
-                make.edges.equalTo(detailContentView)
-            }
-            
+        }
+        
+        if detailContentView.subviews.count == 0 {
             let themeView = ThemeSettingView(showClose: false)
             detailContentView.addSubview(themeView)
             themeView.snp.makeConstraints { make in
                 make.edges.equalToSuperview()
             }
         }
+    }
+    
+    private func updateViewsForLargeScreen() {
+        guard UIDevice.isPad || UIDevice.isTV || UIDevice.isPhoneDuoInnerFullScreen else { return }
+        guard let hostingWindow else { return }
+        if view.isWindowHasEnoughSpaceforIpadMultiColumnLayout || UIDevice.isPhoneDuoInnerFullScreen {
+            let sideMenuWidth = R.Size.SideMenuWidth(window: hostingWindow)*1.2
+            settingsListView.snp.remakeConstraints { make in
+                make.leading.top.bottom.equalToSuperview()
+                if sideMenuWidth <= hostingWindow.width/2 {
+                    make.width.equalTo(sideMenuWidth)
+                } else {
+                    make.width.equalTo(hostingWindow.width/2)
+                }
+            }
+            
+            if UIDevice.isPad {
+                cornerMaskViewForiPad.removeFromSuperview()
+                view.addSubview(cornerMaskViewForiPad)
+                cornerMaskViewForiPad.snp.remakeConstraints { make in
+                    make.edges.equalTo(settingsListView)
+                }
+            }
+            
+            detailContentView.removeFromSuperview()
+            view.addSubview(detailContentView)
+            detailContentView.snp.remakeConstraints { make in
+                make.top.trailing.bottom.equalToSuperview()
+                make.leading.equalTo(settingsListView.snp.trailing).offset(R.Size.ContentSpaceMedium)
+            }
+            
+            if UIDevice.isPad {
+                detailMaskViewForiPad.removeFromSuperview()
+                view.addSubview(detailMaskViewForiPad)
+                detailMaskViewForiPad.snp.remakeConstraints { make in
+                    make.edges.equalTo(detailContentView)
+                }
+            }
+            
+            if UIDevice.isPhoneDuoInnerFullScreen {
+                detailContentView.backgroundColor = .clear
+                settingsListView.backgroundColor = .clear
+                setupDetailContent()
+            }
+        } else {
+            settingsListView.snp.remakeConstraints { make in
+                make.top.bottom.equalToSuperview()
+                make.leading.trailing.equalTo(view.safeAreaLayoutGuide)
+            }
+            removeMultiColumnViews()
+        }
+    }
+    
+    private func removeMultiColumnViews() {
+        cornerMaskViewForiPad.removeFromSuperview()
+        detailContentView.removeFromSuperview()
+        detailMaskViewForiPad.removeFromSuperview()
+        
+        detailContentView.backgroundColor = R.Color.BackgroundPrimary
+        settingsListView.backgroundColor = UIDevice.isPhoneDuo ? .clear : R.Color.BackgroundPrimary
     }
 }

@@ -26,22 +26,32 @@ struct LimitedTextInputView {
                      limitedType: LimitedType,
                      keyboadType: UIKeyboardType = .default,
                      confirmAction: ((_ result: Any)->Void)? = nil,
-                     cancelAction: (()->Void)? = nil) {
+                     cancelAction: (()->Void)? = nil,
+                     externalDismiss: ((@escaping () -> Void) -> Void)? = nil) {
         
         Alert { alert in
             alert.config.cardCornerRadius = 0
             alert.contentMaskView.alpha = 0
+            externalDismiss? { [weak alert] in
+                alert?.pop()
+            }
 
-            let containerView = RoundAndBorderView(roundCorner: .allCorners)
-            containerView.backgroundColor = R.Color.BackgroundPrimary
+            let containerView = UIView()
+            
+            let roundView =  RoundAndBorderView(roundCorner: .allCorners)
+            roundView.backgroundColor = R.Color.BackgroundPrimary
+            containerView.addSubview(roundView)
+            roundView.snp.makeConstraints { make in
+                make.edges.equalToSuperview()
+            }
             
             let backgroundView = ASSheetView.BackgroundView()
-            containerView.addSubview(backgroundView)
+            roundView.addSubview(backgroundView)
             backgroundView.snp.makeConstraints { make in
                 make.edges.equalToSuperview()
             }
             
-            //标题
+            // Title
             var navigation = ASListPage.Navigation.defaultNavigation(title: title,
                                                                      titleIcon: icon)
             navigation.enableClose = false
@@ -172,14 +182,14 @@ struct LimitedTextInputView {
             
             cancelButton.snp.makeConstraints { make in
                 make.top.equalTo(line.snp.bottom)
-                make.leading.equalToSuperview()
+                make.leading.equalToSuperview().inset(R.Size.ContentSpaceMedium)
                 make.trailing.equalTo(verticalLine.snp.leading)
                 make.bottom.equalToSuperview().inset(R.Size.ContentSpaceMedium)
                 make.height.equalTo(R.Size.ButtonExtraLarge)
             }
             
             button.snp.makeConstraints { make in
-                make.trailing.equalToSuperview()
+                make.trailing.equalToSuperview().inset(R.Size.ContentSpaceMedium)
                 make.top.equalTo(line.snp.bottom)
                 make.leading.equalTo(verticalLine.snp.trailing)
                 make.height.equalTo(cancelButton)
@@ -203,9 +213,9 @@ struct LimitedTextInputView {
                 }
             }
             
-            alert.onViewDidAppear { alert in
+            alert.onViewDidAppear { [weak inputView] alert in
                 alert.pushOverlayFocusContext { context in
-                    context.cancelHandler = { [weak inputView] in
+                    context.cancelHandler = {
                         if inputView?.isFirstResponder == true {
                             inputView?.resignFirstResponder()
                             return true
@@ -219,16 +229,18 @@ struct LimitedTextInputView {
             }
             
             alert.set(customView: containerView).snp.makeConstraints { make in
-                var width = 0.0
-                if UIDevice.isPad {
-                    width = 375
-                } else {
-                    width = R.Size.SheetWindowMinSize.width
-                    if UIDevice.isPortrait {
-                        width -= R.Size.ContentSpaceHuge*2
+                if !UIDevice.isPhoneDuoCompactWidth {
+                    var width = 0.0
+                    if UIDevice.isPad || UIDevice.isTV {
+                        width = sizeScaled(375)
+                    } else {
+                        width = R.Size.SheetWindowMinSize.width
+                        if proHUDLayoutStyle() == .portrait {
+                            width -= R.Size.ContentSpaceHuge*2
+                        }
                     }
+                    make.width.equalTo(width)
                 }
-                make.width.equalTo(width)
                 make.edges.equalToSuperview()
             }
         }

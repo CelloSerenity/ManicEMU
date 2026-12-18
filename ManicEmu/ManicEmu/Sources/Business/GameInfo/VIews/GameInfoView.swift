@@ -52,9 +52,9 @@ class GameInfoView: BaseView {
     
     private lazy var gameInfoDetailView: GameInfoDetailView = {
         let view = GameInfoDetailView(game: game)
-        let width = UIDevice.isPhone ? R.Size.WindowWidth : (UIDevice.isLandscape ? R.Size.SheetFullScreenForIpadLandscape.width : R.Size.SheetWindowMaxSize.width)
+        let width = UIDevice.isPhone ? R.Size.ApplicationWindowSize.width : (proHUDLayoutStyle() == .landscape ? R.Size.SheetFullScreenForIpadLandscape.width : R.Size.SheetWindowMaxSize.width)
         view.frame = CGRect(origin: .zero,
-                            size: CGSize(width: width/(UIDevice.isLandscape ? 2 : 1),
+                            size: CGSize(width: width/(proHUDLayoutStyle() == .landscape ? 2 : 1),
                                          height: gameInfoDetailHeight))
         return view
     }()
@@ -70,7 +70,7 @@ class GameInfoView: BaseView {
         }
         view.didScroll = { [weak self] scrollView in
             guard let self else { return }
-            guard !UIDevice.isLandscape else { return }
+            guard self.preferredLayoutStyle == .portrait else { return }
             let contentOffsetY = scrollView.contentOffset.y + scrollView.adjustedContentInset.top
             //Make the gameInfoDetailView pin to the top of the gameOptionView content.
             if contentOffsetY >= scrollView.adjustedContentInset.top - self.gameInfoDetailHeight + R.Size.ContentSpaceSmall {
@@ -107,11 +107,10 @@ class GameInfoView: BaseView {
     private let game: Game
     private var gameUpdateToken: NotificationToken? = nil
     private let readyAction: ReadyAction
-    private let gameInfoDetailMaxY = 292.0
-    private let gameInfoDetailHeight = 162.0
+    private let gameInfoDetailMaxY = sizeScaled(292.0)
+    private let gameInfoDetailHeight = sizeScaled(162.0)
     private var gameOptionViewInsets: UIEdgeInsets {
-        .insets(top: UIDevice.isLandscape ? 0 : R.Size.GameInfoGameOptionsTopInsets,
-                bottom: R.Size.ContentSpaceLarge)
+        .insets(top: proHUDLayoutStyle() == .landscape ? 0 : R.Size.GameInfoGameOptionsTopInsets)
     }
     private var gameMetadataChange: Any? = nil
     
@@ -229,10 +228,28 @@ class GameInfoView: BaseView {
         }
     }
     
+#if !os(tvOS)
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        let coverPoint = gameCoverView.convert(point, from: self)
+        if let button = gameCoverView.bitbopButton(at: coverPoint, with: event) {
+            return button
+        }
+        return super.hitTest(point, with: event)
+    }
+#endif
+    
     override func layoutSubviews() {
         super.layoutSubviews()
         guard width > 0 else { return }
-        if UIDevice.isLandscape {
+        guard let window = hostingWindow else { return }
+        if UIDevice.isPhoneDuo {
+            updateNavigationViewConstraints()
+        }
+        if #available(iOS 26.0, tvOS 26.0, *), UIApplication.shared.applicationState == .background {
+            //above iOS 26.0, when entering the background, Don't know why layoutSubviews gets triggered here, causing layout errors.
+            return
+        }
+        if window.size.IsRelativelyWideRectangle {
             gameInfoDetailView.frame = CGRect(origin: CGPoint(x: 0, y: height - gameInfoDetailHeight),
                                               size: CGSize(width: width/2, height: gameInfoDetailHeight))
         } else {
@@ -241,14 +258,20 @@ class GameInfoView: BaseView {
     }
     
     func updateViewsConstraints() {
-        if UIDevice.isLandscape {
+        guard let window = proHUDWindow() else { return }
+        if window.size.IsRelativelyWideRectangle {
             gameCoverView.snp.remakeConstraints { make in
                 make.leading.top.bottom.equalToSuperview()
                 make.width.equalToSuperview().multipliedBy(0.5)
             }
             
             gameOptionView.snp.remakeConstraints { make in
-                make.bottom.top.trailing.equalToSuperview()
+                if UIDevice.isPhone && !UIDevice.isPhoneDuo {
+                    make.bottom.top.trailing.equalToSuperview()
+                    make.trailing.equalTo(self.safeAreaLayoutGuide)
+                } else {
+                    make.bottom.top.trailing.equalToSuperview()
+                }
                 make.leading.equalTo(gameCoverView.snp.trailing)
             }
             
@@ -264,9 +287,20 @@ class GameInfoView: BaseView {
             }
         }
         
-        
+        updateNavigationViewConstraints()
+    }
+    
+    private func updateNavigationViewConstraints() {
         navigationView.snp.remakeConstraints { make in
-            make.top.equalToSuperview().offset(R.Size.SheetGrabberTopInset)
+            if UIDevice.isPhoneDuoOuter && UIDevice.currentOrientation == .landscapeRight {
+                if let cameraArea = DuoLayoutKit.sideStrip()?.cameraArea() {
+                    make.top.equalToSuperview().offset((cameraArea.height - R.Size.NavigationHeight)/2)
+                } else {
+                    make.top.equalToSuperview().offset(R.Size.iPhoneDuoOuterCameraEdge)
+                }
+            } else {
+                make.top.equalToSuperview().offset(R.Size.SheetGrabberTopInset)
+            }
             make.leading.trailing.equalToSuperview()
             make.height.equalTo(R.Size.NavigationHeight)
         }
@@ -291,7 +325,7 @@ extension GameInfoView: ShowableView {
 }
 
 extension GameInfoView: ViewTransition {
-    func viewWillTransition() {
+    func viewAlongsideTransition() {
         gameOptionView.listPageView.listInsets = gameOptionViewInsets
         gameOptionView.listPageView.collectionView.scrollToTop(animated: false)
         updateViewsConstraints()
@@ -299,6 +333,6 @@ extension GameInfoView: ViewTransition {
         navigationView.backgroundColor = .clear
         navigationView.gameCover.alpha = 0
         gameInfoDetailView.backgroundColor = .clear
-        navigationView.closeButton.setBackgroundColor(UIDevice.isLandscape ? R.Color.BackgroundTertiary : R.Color.BackgroundSecondary)
+        navigationView.closeButton.setBackgroundColor(proHUDLayoutStyle() == .landscape ? R.Color.BackgroundTertiary : R.Color.BackgroundSecondary)
     }
 }

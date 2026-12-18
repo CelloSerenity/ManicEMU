@@ -12,7 +12,7 @@ import CollectionViewPagingLayout
 enum LandscapeCarouselStyle: Int, CaseIterable {
     case scale, stack, snapshot
     
-    ///当前生效的样式族 持久化在Theme extras中 默认Scale
+    /// Active style family, persisted in Theme extras. Default Scale.
     static var current: LandscapeCarouselStyle {
         get {
             LandscapeCarouselStyle(rawValue: Theme.defalut.getExtraInt(key: ExtraKey.landscapeListStyle.rawValue) ?? 0) ?? .scale
@@ -20,6 +20,12 @@ enum LandscapeCarouselStyle: Int, CaseIterable {
         set {
             Theme.defalut.updateExtra(key: ExtraKey.landscapeListStyle.rawValue, value: newValue.rawValue)
         }
+    }
+    
+    /// Cover-flow carousel when true (default). Sectioned list rows when false.
+    static var isCarouselEnabled: Bool {
+        get { Theme.defalut.getExtraBool(key: ExtraKey.landscapeCarouselEnabled.rawValue) ?? true }
+        set { Theme.defalut.updateExtra(key: ExtraKey.landscapeCarouselEnabled.rawValue, value: newValue) }
     }
     
     var title: String {
@@ -134,7 +140,7 @@ enum LandscapeCarouselStyle: Int, CaseIterable {
 class GameLandscapeCarouselCell: UICollectionViewCell {
     
     ///封面下方为聚焦信息面板预留的高度
-    static let infoPanelReserve: CGFloat = 132
+    static let infoPanelReserve: CGFloat = sizeScaled(132)
     
     ///transform目标容器 必须是contentView的第一个子视图
     let cardView = UIView()
@@ -182,28 +188,28 @@ class GameLandscapeCarouselCell: UICollectionViewCell {
         super.init(frame: frame)
         backgroundColor = .clear
         contentView.backgroundColor = .clear
-        cardView.enableFocusEffects = false
-        coverView.enableFocusEffects = false
-        emptyCardView.enableFocusEffects = false
+        cardView.focusEffectStyle = .roundCorner
+        coverView.focusEffectStyle = .roundCorner
+        emptyCardView.focusEffectStyle = .roundCorner
         
         contentView.addSubview(cardView)
         cardView.snp.makeConstraints { make in
             make.centerX.equalToSuperview()
             //封面整体上移 底部留给聚焦信息面板
-            make.centerY.equalToSuperview().offset(-Self.infoPanelReserve/2)
-            make.size.equalTo(100)
+            make.centerY.equalToSuperview().offset(-Self.infoPanelReserve/2 - (UIDevice.isPhoneDuoOuter ? R.Size.ContentSpaceMedium : 0))
+            make.size.equalTo(sizeScaled(100.0))
         }
         
         cardView.addSubview(coverView)
         coverView.snp.makeConstraints { make in
             make.center.equalToSuperview()
-            make.size.equalTo(100)
+            make.size.equalTo(sizeScaled(100.0))
         }
         
         cardView.addSubview(emptyCardView)
         emptyCardView.snp.makeConstraints { make in
             make.center.equalToSuperview()
-            make.size.equalTo(100)
+            make.size.equalTo(sizeScaled(100.0))
         }
         
         emptyCardView.addSubview(emptyContentStack)
@@ -228,7 +234,11 @@ class GameLandscapeCarouselCell: UICollectionViewCell {
         emptyContentStack.isHidden = true
         coverView.isHidden = false
         cardView.snp.updateConstraints { make in
-            make.centerY.equalToSuperview().offset(-Self.infoPanelReserve/2)
+            var centerYOffset = -Self.infoPanelReserve/2 - (UIDevice.isPhoneDuoOuter ? R.Size.ContentSpaceMedium : 0)
+            if #available(iOS 27.1, tvOS 27.1, *), DuoTabletopKit.isTabletopMode {
+                centerYOffset -= R.Size.ContentSpaceMedium
+            }
+            make.centerY.equalToSuperview().offset(centerYOffset)
             make.size.equalTo(cardSize.height)
         }
         coverView.setData(game: game, coverSize: cardSize, style: R.Style.GameCoverStyle)
@@ -249,7 +259,7 @@ class GameLandscapeCarouselCell: UICollectionViewCell {
         emptyCardView.isHidden = false
         emptyContentStack.isHidden = false
         cardView.snp.updateConstraints { make in
-            make.centerY.equalToSuperview().offset(-((R.Size.NavigationHeight + R.Size.ContentInsetTop)/2))
+            make.centerY.equalToSuperview().offset(-((R.Size.NavigationHeight + R.Size.ContentInsetTop(window: hostingWindow))/2))
             make.size.equalTo(cardSize.height)
         }
         emptyCardView.snp.updateConstraints { make in

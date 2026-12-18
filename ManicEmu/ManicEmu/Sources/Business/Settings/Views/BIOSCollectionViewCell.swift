@@ -112,48 +112,7 @@ class BIOSCollectionViewCell: UICollectionViewCell {
     
     private func getBiosItems(gameType: GameType, completion: (([BIOSItem])->Void)? = nil) {
         DispatchQueue.global().async {
-            var biosItems = [BIOSItem]()
-            if gameType == .mcd {
-                biosItems = R.BIOS.MegaCDBios
-            } else if gameType == .ss {
-                biosItems = R.BIOS.SaturnBios
-            } else if gameType == .ds {
-                biosItems = R.BIOS.DSBios
-            } else if gameType == .ps1 {
-                biosItems = R.BIOS.PS1Bios
-            } else if gameType == .dc {
-                biosItems = R.BIOS.DCBios
-            }  else if gameType == .gb {
-                biosItems = R.BIOS.GBBios
-            }  else if gameType == .gbc {
-                biosItems = R.BIOS.GBCBios
-            }  else if gameType == .gba {
-                biosItems = R.BIOS.GBABios
-            }  else if gameType == .fds {
-                biosItems = R.BIOS.FDSBios
-            }  else if gameType == .pm {
-                biosItems = R.BIOS.PMBios
-            } else if gameType == ._3ds {
-                biosItems = R.BIOS.ThreeDSBios
-            } else if gameType == .arcade {
-                biosItems = R.BIOS.ArcadeDSBios
-            } else if gameType == .a5200 {
-                biosItems = R.BIOS.A5200Bios
-            } else if gameType == .a7800 {
-                biosItems = R.BIOS.A7800Bios
-            } else if gameType == .lynx {
-                biosItems = R.BIOS.LynxBios
-            } else if gameType == .pce {
-                biosItems = R.BIOS.PCEBios
-            } else if gameType == .c64 {
-                biosItems = R.BIOS.C64Bios
-            } else if gameType == .amiga {
-                biosItems = R.BIOS.AmigaBios
-            } else if gameType == .wii {
-                biosItems = R.BIOS.WiiBios
-            } else if gameType == .ngc {
-                biosItems = gameType.biosItems
-            }
+            var biosItems = gameType.biosItems
             let fileManager = FileManager.default
             for (index, bios) in biosItems.enumerated() {
                 var biosInLib = R.Path.System.appendingPathComponent(bios.fileName)
@@ -231,14 +190,16 @@ class BIOSCollectionViewCell: UICollectionViewCell {
                     itemView.isHidden = false
                     itemView.button.onTap {
                         func importFromFiles() {
-                            FilesImporter.shared.presentImportController(supportedTypes: UTType.binTypes, allowsMultipleSelection: true) {  urls in
+                            FilesImporter.shared.presentImportController(supportedTypes: UTType.binTypes, allowsMultipleSelection: true, manualHandle: {  urls in
                                 UIView.makeLoading()
                                 DispatchQueue.global().async {
                                     var matchs = [(url: URL, fileName: String)]()
                                     var mameMatchs = [(url: URL, fileName: String)]()
                                     for url in urls {
                                         biosItems.forEach({ bios in
-                                            if url.lastPathComponent.lowercased() == bios.fileName.lowercased() {
+                                            // PS2 dumps are named after the console model, so the first picked file becomes the fixed BIOS name.
+                                            if url.lastPathComponent.lowercased() == bios.fileName.lowercased() ||
+                                                (gameType == .ps2 && matchs.isEmpty) {
                                                 matchs.append((url, bios.fileName))
                                             } else if bios.fileName == R.Strings.MAMEBiosTitle,
                                                       let _ = R.BIOS.MAMEBiosMap[url.lastPathComponent.lowercased()] {
@@ -289,7 +250,7 @@ class BIOSCollectionViewCell: UICollectionViewCell {
                                         }
                                     }
                                 }
-                            }
+                            }, in: self.hostingWindowScene)
                         }
                         
                         if gameType == ._3ds {
@@ -350,11 +311,10 @@ class BIOSCollectionViewCell: UICollectionViewCell {
         
         guard fileManager.fileExists(atPath: path, isDirectory: &isDirectory) else { return }
         
-        if path.pathExtension.lowercased() == "app", let tid = pathToTid(path) {
-            if R.Numbers.ThreeDSHomeMenuIdentifiers.contains(where: { $0 == tid }) {
-                //识别到了3dS的home menu
-                FilesImporter.importFiles(urls: [URL(fileURLWithPath: path)], silentMode: true)
-            }
+        if path.pathExtension.lowercased() == "app", let tid = pathToTid(path),
+           R.Numbers.ThreeDSHomeMenuIdentifiers.contains(where: { $0 == tid }) {
+            // Leave the .app in NAND. Importing it as a ROM copies onto the same path and deletes it.
+            ThreeDS.registerInstalledHomeMenu(at: URL(fileURLWithPath: path), identifier: tid)
         }
         
         if isDirectory.boolValue {
@@ -365,7 +325,7 @@ class BIOSCollectionViewCell: UICollectionViewCell {
                     import3DSHomeMenu(at: fullPath)
                 }
             } catch {
-                print("无法读取目录: \(path), 错误: \(error)")
+                Log.debug("Failed to read NAND directory \(path): \(error)")
             }
         }
     }
@@ -399,6 +359,8 @@ class BIOSCollectionViewCell: UICollectionViewCell {
         var itemCount = 0
         if gameType == .mcd {
             itemCount = R.BIOS.MegaCDBios.count
+        } else if gameType == ._32x {
+            itemCount = R.BIOS.S32XBios.count
         } else if gameType == .ss {
             itemCount = R.BIOS.SaturnBios.count
         } else if gameType == .ds {

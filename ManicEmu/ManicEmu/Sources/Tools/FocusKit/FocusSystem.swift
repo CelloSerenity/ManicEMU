@@ -91,6 +91,8 @@ final class FocusSystem {
         let direction: FocusDirection
     }
     private var lastHop: FocusHop?
+    /// Time of the last cancel that FocusKit actually handled. Twin Menu events inside this window are dropped.
+    private var lastCancelConsumedAt: TimeInterval = 0
 
     /// True when a hardware keyboard/gamepad is connected. No highlight until the first direction key.
     var hasExternalInput: Bool {
@@ -99,7 +101,11 @@ final class FocusSystem {
     
     /// True while a text field/view is first responder. Keyboard then types; FocusKit stays idle.
     var isEditingText: Bool {
-        Self.textInputIsFirstResponder
+        #if os(tvOS)
+        // The system keyboard can take a private responder. The editing notifications are the reliable signal.
+        if TVTextEntry.isActive { return true }
+        #endif
+        return Self.textInputIsFirstResponder
     }
     
     private static var textInputIsFirstResponder: Bool {
@@ -314,6 +320,13 @@ final class FocusSystem {
 
     /// One complete tap. Input sources without press phases can call this directly.
     func send(_ key: FocusKey) {
+        #if os(tvOS)
+        // Siri Remote delivers Menu twice. The debounce lives in handleCancelPress.
+        if key == .b {
+            _ = handleCancelPress()
+            return
+        }
+        #endif
         guard isEnabled, let context = currentContext else { return }
 
         validateFocusState(in: context)
@@ -334,6 +347,7 @@ final class FocusSystem {
             playFocusSound(for: key, previousFocus: previousFocus)
             performConfirm()
         } else if key == .b {
+#if !os(tvOS)
             playFocusSound(for: key, previousFocus: previousFocus)
             // Has focus: clear it (position remembered, D-pad can restore). Otherwise close the page.
             if focusedView != nil || focusedContainer != nil {
@@ -341,8 +355,47 @@ final class FocusSystem {
             } else {
                 context.performCancel()
             }
+#endif
         }
         // Custom keys have no default behavior
+    }
+
+    /// One cancel tap (remote Menu, controller B, Escape).
+    /// The Siri Remote reports Menu twice, through GameController and through `UIPress`; the second call within a short window is ignored.
+    /// Returns false when nothing was focused and the page did not close, so tvOS can let the system leave the app.
+    @discardableResult
+    func handleCancelPress() -> Bool {
+        let now = Date().timeIntervalSinceReferenceDate
+        if now - lastCancelConsumedAt < 0.08 { return true }
+        guard isEnabled, let context = currentContext else { return false }
+        validateFocusState(in: context)
+        let previousFocus = focusedView ?? (focusedContainer as UIView?)
+        if dispatchCommands(for: .b, pressType: .tap, in: context) {
+            playFocusSound(for: .b, previousFocus: previousFocus)
+            lastCancelConsumedAt = now
+            return true
+        }
+        if focusedView != nil || focusedContainer != nil {
+            playFocusSound(for: .b, previousFocus: previousFocus)
+            rememberAndClearCurrentFocus()
+            lastCancelConsumedAt = now
+            return true
+        }
+        let closed = context.performCancel()
+        if closed {
+            playFocusSound(for: .b, previousFocus: previousFocus)
+            lastCancelConsumedAt = now
+        }
+        return closed
+    }
+
+    /// Whether a Menu press should stay in the app. Root with no highlight returns false so tvOS can exit.
+    func willConsumeCancelPress() -> Bool {
+        if lastCancelConsumedAt > 0, Date().timeIntervalSinceReferenceDate - lastCancelConsumedAt < 0.08 { return true }
+        guard isEnabled, let context = currentContext else { return false }
+        if focusedView != nil || focusedContainer != nil { return true }
+        if commandChain(in: context).contains(where: { $0.key == .b && $0.pressType == .tap }) { return true }
+        return context.willConsumeCancel
     }
 
     /// Hover only when focus actually moved; confirm/cancel fire for A/B regardless of the handler.
@@ -394,10 +447,13 @@ final class FocusSystem {
 
     // MARK: - 手动焦点控制
 
-    /// 手动指定焦点（视图必须在当前 context 的 rootView 子树内才有意义）
+    /// Focus `view` manually; only meaningful inside the current context's rootView.
     func focus(_ view: UIView) {
         guard let context = currentContext else { return }
-        if let container = FocusEngine.focusContainer(for: view), view !== container {
+        if FocusEngine.isContentScrollFocusTarget(view) {
+            // Do not enterContainer: that isolates D-pad on cells this scroller does not have.
+            setFocus(view, container: nil, context: context)
+        } else if let container = FocusEngine.focusContainer(for: view), view !== container {
             enterContainer(container, from: nil, preferred: view, context: context)
         } else if let container = view as? (UIView & FocusContainer), view.isFocusable {
             enterContainer(container, from: nil, preferred: nil, context: context)
@@ -407,7 +463,7 @@ final class FocusSystem {
         lastHop = nil
     }
 
-    /// 焦点失效（如页面内容刷新）后重建焦点
+    /// Rebuild focus after it became invalid (e.g. the page reloaded).
     func updateFocusIfNeeded() {
         guard let context = currentContext else { return }
         validateFocusState(in: context)
@@ -416,7 +472,7 @@ final class FocusSystem {
         }
     }
 
-    /// 当前焦点视图（容器内聚焦时为具体的 cell/子视图）
+    /// Focused view (the concrete cell/subview when focus is inside a container).
     var currentFocusedView: UIView? {
         focusedView ?? (focusedContainer as UIView?)
     }
@@ -530,6 +586,15 @@ final class FocusSystem {
             }
         }
 
+        // No focusable children: consume the key as a scroll step while this axis can still move.
+        // lastHop stays the entry hop, so the opposite direction still returns there once the edge is reached.
+        if exitingContainer == nil,
+           let scrollView = focusedView as? UIScrollView,
+           FocusEngine.isContentScrollFocusTarget(scrollView),
+           FocusEngine.scrollContentFocus(scrollView, direction: direction) {
+            return
+        }
+
         if tryReverseHop(direction, from: originView, in: context, exitingContainer: exitingContainer) {
             return
         }
@@ -581,7 +646,9 @@ final class FocusSystem {
            previous === exiting || previous.isDescendant(of: exiting) {
             return false
         }
-        let stillFocusable = previous.fk_canFocus || FocusEngine.focusContainer(for: previous) != nil
+        let stillFocusable = previous.fk_canFocus
+            || FocusEngine.isContentScrollFocusTarget(previous)
+            || FocusEngine.focusContainer(for: previous) != nil
         guard stillFocusable else { return false }
 
         applyNavigationTarget(previous, direction: direction, context: context)
@@ -596,6 +663,10 @@ final class FocusSystem {
 
     /// After a page-level hit: enter the container if the target lives inside one.
     private func applyNavigationTarget(_ target: UIView, direction: FocusDirection?, context: FocusContext) {
+        if FocusEngine.isContentScrollFocusTarget(target) {
+            setFocus(target, container: nil, context: context, direction: direction)
+            return
+        }
         if let container = FocusEngine.focusContainer(for: target), target !== container {
             enterContainer(container, from: direction, preferred: target, context: context, notifyDirection: direction)
         } else if let container = target as? (UIView & FocusContainer), target.isFocusable {
@@ -612,6 +683,11 @@ final class FocusSystem {
             if container.performPrimaryActionOnFocused() { return }
         }
         if let focusedView, focusedView !== focusedContainer {
+            if FocusEngine.isContentScrollFocusTarget(focusedView) {
+                // UITextView's own tap gestures would start selection or editing.
+                if focusedView.onFocusConfirm?() == true { return }
+                return
+            }
             focusedView.fk_performPrimaryAction()
         }
     }
@@ -696,8 +772,9 @@ final class FocusSystem {
         clearCurrentFocus()
     }
 
-    /// 栈顶变化后恢复/建立焦点。延迟一个 runloop，等待页面布局完成。
-    /// 未接入外设时不自动落焦，避免纯触摸打开 sheet 时第一项被高亮。
+    /// Restore or establish focus after the top context changes, one runloop later so the page has laid out.
+    /// With no external input nothing is focused, so a touch-opened sheet does not highlight its first item.
+    /// Apple TV's remote counts as external input, so pages highlight immediately.
     private func activateTopContext() {
         guard let context = currentContext, context.autoFocusOnActivate else { return }
         guard hasExternalInput else { return }
@@ -716,18 +793,26 @@ final class FocusSystem {
     }
 
     private func establishInitialFocus(in context: FocusContext, direction: FocusDirection? = nil) {
-        // 1. 焦点记忆
+        // 1. Remembered focus.
         if let remembered = context.lastFocusedView, remembered.window != nil, isView(remembered, inside: context) {
+            if FocusEngine.isContentScrollFocusTarget(remembered) {
+                setFocus(remembered, container: nil, context: context, direction: direction)
+                return
+            }
             if let container = remembered as? (UIView & FocusContainer), remembered.isFocusable {
                 enterContainer(container, from: nil, preferred: nil, context: context, notifyDirection: direction)
                 return
             }
-            // 记忆的是容器内部的 cell/子视图：必须重新进入容器（容器自带位置记忆），
-            // 直接 setFocus 会绕过容器导致后续导航脱离容器管理
+            // Remembered cell or subview: re-enter its container so later moves stay under it.
+            // setFocus on the cell would skip the container's own position memory.
             var ancestor = remembered.superview
             while let view = ancestor {
                 if let container = view as? (UIView & FocusContainer), view.isFocusable {
-                    enterContainer(container, from: nil, preferred: nil, context: context, notifyDirection: direction)
+                    if FocusEngine.isContentScrollFocusTarget(view) {
+                        setFocus(view, container: nil, context: context, direction: direction)
+                    } else {
+                        enterContainer(container, from: nil, preferred: nil, context: context, notifyDirection: direction)
+                    }
                     return
                 }
                 ancestor = view.superview
@@ -737,18 +822,18 @@ final class FocusSystem {
                 return
             }
         }
-        // 2. 指定的初始焦点
+        // 2. Preferred initial focus.
         if let preferred = context.preferredFocusView?(), preferred.window != nil {
             focus(preferred)
             return
         }
-        // 3. 左上角最近的候选
+        // 3. Top-leading candidate.
         guard let root = context.rootView else { return }
         guard let initial = FocusEngine.initialCandidate(in: root) else { return }
         applyNavigationTarget(initial, direction: direction, context: context)
     }
 
-    /// 焦点视图可能已被移出视图层级（reload、页面变化），失效则清理状态
+    /// Drop focus when its view has left the hierarchy or can no longer be focused.
     private func validateFocusState(in context: FocusContext) {
         if let container = focusedContainer {
             if container.window == nil || !isView(container, inside: context) {
@@ -757,7 +842,8 @@ final class FocusSystem {
             return
         }
         if let view = focusedView {
-            if view.window == nil || !isView(view, inside: context) || !view.fk_canFocus {
+            let canStay = view.fk_canFocus || FocusEngine.isContentScrollFocusTarget(view)
+            if view.window == nil || !isView(view, inside: context) || !canStay {
                 clearCurrentFocus()
             }
         }

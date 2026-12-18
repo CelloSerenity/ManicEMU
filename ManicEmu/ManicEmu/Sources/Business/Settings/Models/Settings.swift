@@ -18,9 +18,27 @@ extension Settings: CKRecordConvertible & CKRecordRecoverable {
 
 class Settings: Object, ObjectUpdatable {
     //一定要在Database的setup调用后才调用此方法
+    #if os(tvOS)
+    // Apple TV swaps the Realm file per storage mode, so the cached object is refreshed after each switch.
+    private static var cachedDefault: (generation: Int, value: Settings)?
+    static var defalut: Settings {
+        if let cachedDefault, cachedDefault.generation == TVStorage.shared.generation, !cachedDefault.value.isInvalidated {
+            return cachedDefault.value
+        }
+        let value = Database.realm.object(ofType: Settings.self, forPrimaryKey: Settings.defaultName)!
+        cachedDefault = (TVStorage.shared.generation, value)
+        return value
+    }
+    
+    /// Drop the object that keeps the previous mode's Realm open across a directory swap.
+    static func discardLiveCache() {
+        cachedDefault = nil
+    }
+    #else
     static let defalut: Settings  = {
         return Database.realm.object(ofType: Settings.self, forPrimaryKey: Settings.defaultName)!
     }()
+    #endif
     
     static let defaultName = "SettingsDefault"
     ///名称当主键
@@ -45,18 +63,25 @@ class Settings: Object, ObjectUpdatable {
     /// 展示在默认皮肤上的功能数量
     @available(*, deprecated)
     @Persisted var displayGamesFunctionCount: Int = R.Numbers.GameFunctionButtonCount
-    ///iCloud同步 只会在本地进行存储，意味着一个新设备安装的时候 默认都是false
+    /// iCloud sync flag is stored locally only, so a fresh install starts with it off.
 #if SIDE_LOAD
     var iCloudSyncEnable: Bool = false
+    /// UserDefaults only; safe from any thread. Do not read `Settings.defalut` off its Realm thread.
+    static var iCloudSyncEnableValue: Bool { false }
 #else
+    /// Stored in UserDefaults, not Realm, so a fresh install starts off and the flag is not synced across devices.
+    /// On Apple TV the engine runs only while the Local library is active. Transfer must not publish the host snapshot.
     var iCloudSyncEnable: Bool {
         set {
             UserDefaults.standard.set(newValue, forKey: "iCloudSyncEnable")
-            if newValue {
-                //开启iCloud同步
+            #if os(tvOS)
+            let canRun = TVStorage.shared.currentMode == .local
+            #else
+            let canRun = true
+            #endif
+            if newValue && canRun {
                 SyncManager.shared.startSync()
-            } else {
-                //关闭iCloud同步
+            } else if !newValue {
                 SyncManager.shared.stopSync()
             }
             NotificationCenter.default.post(name: R.NotificationName.iCloudEnableChange, object: nil)
@@ -64,6 +89,18 @@ class Settings: Object, ObjectUpdatable {
         get {
             UserDefaults.standard.bool(forKey: "iCloudSyncEnable")
         }
+    }
+    /// UserDefaults only; safe from any thread. Do not read `Settings.defalut` off its Realm thread.
+    static var iCloudSyncEnableValue: Bool {
+        UserDefaults.standard.bool(forKey: "iCloudSyncEnable")
+    }
+
+    /// Clears the local flag without opening Realm. Membership updates run before `Database.setup` creates the Settings row.
+    static func disableICloudSyncIfNeeded() {
+        guard iCloudSyncEnableValue else { return }
+        UserDefaults.standard.set(false, forKey: "iCloudSyncEnable")
+        SyncManager.shared.stopSync()
+        NotificationCenter.default.post(name: R.NotificationName.iCloudEnableChange, object: nil)
     }
 #endif
     ///3DS模式 默认兼容模式
@@ -130,7 +167,7 @@ class Settings: Object, ObjectUpdatable {
     }
     
     var airPlayLayout: GameOption.AirPlayLayout {
-        GameOption.AirPlayLayout(rawValue: Settings.defalut.getExtraInt(key: ExtraKey.airPlayLayout.rawValue) ?? 0) ?? .embeddedTopLeft
+        GameOption.AirPlayLayout(rawValue: Settings.defalut.getExtraInt(key: ExtraKey.airPlayLayout.rawValue) ?? 3) ?? .embeddedBottomRight
     }
     
     func getPlatformVisible(platform: String) -> Bool {
@@ -145,6 +182,8 @@ class Settings: Object, ObjectUpdatable {
             realPlatform = GameType.pce.localizedName
         } else if GameType.ngpc.localizedShortName == platform {
             realPlatform = GameType.ngp.localizedName
+        } else if GameType.ws.localizedShortName == platform {
+            realPlatform = GameType.wsc.localizedName
         }
         return getExtraBool(key: realPlatform + "Visible") ?? true
     }

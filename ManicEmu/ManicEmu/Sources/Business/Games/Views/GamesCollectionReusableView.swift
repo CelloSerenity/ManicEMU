@@ -16,7 +16,7 @@ class GamesCollectionReusableView: UICollectionReusableView {
     private var titleLabel = UILabel()
     private let brandImageContainer = UIView()
     private var brandImageView = UIImageView()
-    private var gamesCountButton = ASButtonView(.extraSmall(icon: .symbol(.chevronUp, colors: [R.Color.LabelSecondary]),
+    var gamesCountButton = ASButtonView(.extraSmall(icon: .symbol(.chevronUp, colors: [R.Color.LabelSecondary]),
                                                             title: "",
                                                             titleColor: R.Color.LabelSecondary,
                                                             titlePosition: .left,
@@ -59,7 +59,7 @@ class GamesCollectionReusableView: UICollectionReusableView {
             make.trailing.equalToSuperview()
         }
         titleContainer.enablePressEffect = true
-        titleContainer.enableFocusEffects = false
+        titleContainer.focusEffectStyle = .roundCorner
         titleContainer.addTapGesture { [weak self] gesture in
             guard let self else { return }
             self.didTapPlatform?()
@@ -84,13 +84,13 @@ class GamesCollectionReusableView: UICollectionReusableView {
             make.trailing.equalToSuperview()
         }
         brandImageContainer.enablePressEffect = true
-        brandImageContainer.enableFocusEffects = false
+        brandImageContainer.focusEffectStyle = .roundCorner
         brandImageContainer.addTapGesture { [weak self] gesture in
             guard let self else { return }
             self.didTapPlatform?()
         }
         
-        gamesCountButton.enableFocusEffects = false
+        gamesCountButton.focusEffectStyle = .roundCorner
         addSubview(gamesCountButton)
         gamesCountButton.snp.makeConstraints { make in
             make.centerY.equalToSuperview()
@@ -102,7 +102,7 @@ class GamesCollectionReusableView: UICollectionReusableView {
         }
     }
     
-    func setData(gameType: GameType, highlightString: String? = nil, gamesCount: Int = 0, isFolded: Bool = false) {
+    func setData(gameType: GameType, highlightString: String? = nil, gamesCount: Int = 0, isFolded: Bool = false, allowsFold: Bool = true) {
         if R.Style.GamesGroupTitleStyle == .brand && gameType != .unknown {
             titleContainer.isHidden = true
             brandImageContainer.isHidden = false
@@ -122,7 +122,8 @@ class GamesCollectionReusableView: UICollectionReusableView {
         }
         
         gamesCountButton.setTitleString("\(gamesCount) \(R.string.localizable.tabbarTitleGames())")
-        if UIDevice.isPhone, UIDevice.isLandscape {
+        gamesCountButton.isUserInteractionEnabled = allowsFold
+        if !allowsFold || (UIDevice.isPhone && self.preferredLayoutStyle == .landscape) {
             gamesCountButton.setIcon(nil)
         } else {
             gamesCountButton.setIcon(.symbol(isFolded ? .chevronDown : .chevronUp, colors: [R.Color.LabelSecondary]))

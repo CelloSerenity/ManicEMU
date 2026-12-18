@@ -13,7 +13,9 @@ import UIKit
 ///
 /// Three layers:
 /// 1. Page-level: every focusable descendant competes. Container views are
-///    skipped; a hit inside a container then calls enter/leave APIs.
+///    skipped; a hit inside a container then calls enter/leave APIs. A scroll
+///    view with no focusable descendants and overflowing content is itself a
+///    candidate; FocusSystem scrolls it until that direction is exhausted.
 /// 2. `UICollectionView` isolates after enter. Item-to-item search uses each
 ///    cell's layout frame and IndexPath so an off-axis inner switch does not
 ///    cause the engine to skip that item.
@@ -22,9 +24,10 @@ import UIKit
 ///    frame). Same lane-then-expand rules, clipped to the cell. Re-entering
 ///    an item restores the last inner focus.
 ///
-/// Geometry: left/right stay in the same row when a same-row target exists
-/// (page-level `.all` then fans out if the row is empty). Up/down pick the
-/// nearest in-heading target so a closer overlay is not skipped.
+/// Geometry: left/right stay on the same row. An empty row fans out to full
+/// height and picks the in-heading view whose center is closest in a straight
+/// line. Up/down use the focused view's own width as the column, widening
+/// through ancestors, and use that same center distance inside each band.
 enum FocusEngine {
 
     private static let lanePadRatio: CGFloat = 0.15
@@ -32,14 +35,18 @@ enum FocusEngine {
     /// Y-overlap above this fraction of the smaller height means "same row".
     private static let sameRowOverlapRatio: CGFloat = 0.35
     private static let sameRowOverlapFloor: CGFloat = 4
+    /// Overflow below this is treated as "content fits" (text views keep scrolling on for the selection menu).
+    private static let scrollFocusOverflowEpsilon: CGFloat = 1
+    /// Fraction of the visible axis moved by one direction-key step.
+    private static let scrollFocusStepRatio: CGFloat = 0.35
+    private static let scrollFocusStepFloor: CGFloat = 64
 
     enum ExpandPolicy {
         /// Lane only. Left/right that must yield to a neighbor use this.
         case none
         /// Up/down may fan out across the search root; left/right stay in the row.
         case verticalOnly
-        /// Left/right: same row first, then nearest in-heading (side panes).
-        /// Up/down: nearest in-heading so a closer overlay is not skipped.
+        /// Same row or column first, then the nearest in-heading target.
         case all
     }
 
@@ -56,13 +63,26 @@ enum FocusEngine {
 
     /// Depth-first collect of focusable views under `root`.
     /// - `excludingContainerSubtree`: when leaving a container, omit that whole tree.
-    static func collectCandidates(in root: UIView, excludingContainerSubtree: UIView? = nil) -> [UIView] {
+    /// - `allowScrollFocus`: page-level search only. A scroll view with no focusable
+    ///   descendants and overflowing content becomes a candidate. Stays false for
+    ///   `hasFocusableContent`, so a cell that only contains a scroller does not
+    ///   become a focusable item.
+    static func collectCandidates(
+        in root: UIView,
+        excludingContainerSubtree: UIView? = nil,
+        allowScrollFocus: Bool = false
+    ) -> [UIView] {
         var result: [UIView] = []
-        collect(from: root, into: &result, excludingContainerSubtree: excludingContainerSubtree)
+        collect(from: root, into: &result, excludingContainerSubtree: excludingContainerSubtree, allowScrollFocus: allowScrollFocus)
         return result
     }
 
-    private static func collect(from view: UIView, into result: inout [UIView], excludingContainerSubtree: UIView?) {
+    private static func collect(
+        from view: UIView,
+        into result: inout [UIView],
+        excludingContainerSubtree: UIView?,
+        allowScrollFocus: Bool
+    ) {
         guard !view.isHidden, view.alpha > 0.01 else { return }
 
         if let excluded = excludingContainerSubtree, view === excluded || view.isDescendant(of: excluded) {
@@ -74,8 +94,13 @@ enum FocusEngine {
                 collectFlattenedInterior(from: view, into: &result)
             } else {
                 // Empty collections can still host overlays (blank slate).
+                // Page search adopts the collection itself only when nothing inside can take focus.
+                let start = result.count
                 for subview in view.subviews {
-                    collect(from: subview, into: &result, excludingContainerSubtree: excludingContainerSubtree)
+                    collect(from: subview, into: &result, excludingContainerSubtree: excludingContainerSubtree, allowScrollFocus: allowScrollFocus)
+                }
+                if allowScrollFocus, result.count == start, isBareContentScroller(view) {
+                    result.append(view)
                 }
             }
             return
@@ -86,17 +111,31 @@ enum FocusEngine {
             return
         }
 
+        // Innermost overflowing scroller wins. A nested one added above is the candidate;
+        // the outer scroller stays out so ancestor/descendant filtering cannot trap both.
+        if allowScrollFocus, isBareContentScroller(view) {
+            let start = result.count
+            for subview in view.subviews {
+                collect(from: subview, into: &result, excludingContainerSubtree: excludingContainerSubtree, allowScrollFocus: allowScrollFocus)
+            }
+            if result.count == start {
+                result.append(view)
+            }
+            return
+        }
+
         for subview in view.subviews {
-            collect(from: subview, into: &result, excludingContainerSubtree: excludingContainerSubtree)
+            collect(from: subview, into: &result, excludingContainerSubtree: excludingContainerSubtree, allowScrollFocus: allowScrollFocus)
         }
     }
 
     /// Focusable descendants of `host` (not `host` itself). Walks into a
     /// focusable host so a cell and its switch can both participate.
+    /// Does not adopt content-scroll targets; cell interiors keep item navigation.
     static func collectFocusableDescendants(in host: UIView) -> [UIView] {
         var result: [UIView] = []
         for subview in host.subviews {
-            collect(from: subview, into: &result, excludingContainerSubtree: nil)
+            collect(from: subview, into: &result, excludingContainerSubtree: nil, allowScrollFocus: false)
         }
         return result
     }
@@ -131,12 +170,117 @@ enum FocusEngine {
         return nil
     }
 
+    // MARK: - Content scroll focus
+
+    /// Scroll view that can take focus only because nothing inside it can, while its content overflows.
+    /// Enterable collections and views that opted into normal focus are excluded.
+    static func isContentScrollFocusTarget(_ view: UIView) -> Bool {
+        guard let scrollView = view as? UIScrollView else { return false }
+        if let container = view as? FocusContainer, view.isFocusable {
+            if container.canEnterFocus { return false }
+        } else if view.isFocusable {
+            return false
+        }
+        guard isBareContentScroller(scrollView) else { return false }
+        return !hasLegacyFocusableDescendant(scrollView)
+    }
+
+    /// Move `scrollView` one step along `direction`. Returns false when that axis cannot move any further.
+    @discardableResult
+    static func scrollContentFocus(_ scrollView: UIScrollView, direction: FocusDirection) -> Bool {
+        let range = contentScrollRange(of: scrollView)
+        let vertical = !direction.isHorizontal
+        let lower = vertical ? range.minY : range.minX
+        let upper = vertical ? range.maxY : range.maxX
+        guard upper - lower > scrollFocusOverflowEpsilon else { return false }
+
+        // Step from the spring's destination so a repeat during the ease still advances one chunk.
+        let origin = ContentScrollDriver.shared.intendedOffset(of: scrollView)
+        let current = vertical ? origin.y : origin.x
+        let movingForward = direction == .down || direction == .right
+        if movingForward {
+            guard current < upper - scrollFocusOverflowEpsilon else { return false }
+        } else {
+            guard current > lower + scrollFocusOverflowEpsilon else { return false }
+        }
+
+        let viewport = vertical
+            ? scrollView.bounds.height - scrollView.adjustedContentInset.top - scrollView.adjustedContentInset.bottom
+            : scrollView.bounds.width - scrollView.adjustedContentInset.left - scrollView.adjustedContentInset.right
+        let step = max(scrollFocusStepFloor, viewport * scrollFocusStepRatio)
+        let proposed = current + (movingForward ? step : -step)
+        let next = min(max(proposed, lower), upper)
+        guard abs(next - current) > 0.5 else { return false }
+
+        var offset = origin
+        if vertical {
+            offset.y = next
+        } else {
+            offset.x = next
+        }
+        ContentScrollDriver.shared.animate(scrollView, to: offset)
+        return true
+    }
+
+    /// Enabled, non-paging scroller whose content is larger than the viewport. Ignores descendants.
+    private static func isBareContentScroller(_ view: UIView) -> Bool {
+        guard let scrollView = view as? UIScrollView else { return false }
+        guard scrollView.isScrollEnabled, !scrollView.isPagingEnabled else { return false }
+        guard scrollView.bounds.width > 0.5, scrollView.bounds.height > 0.5 else { return false }
+        return contentOverflows(scrollView)
+    }
+
+    private struct ContentScrollRange {
+        var minX: CGFloat
+        var maxX: CGFloat
+        var minY: CGFloat
+        var maxY: CGFloat
+    }
+
+    private static func contentScrollRange(of scrollView: UIScrollView) -> ContentScrollRange {
+        let inset = scrollView.adjustedContentInset
+        let minX = -inset.left
+        let minY = -inset.top
+        let rawMaxX = scrollView.contentSize.width - scrollView.bounds.width + inset.right
+        let rawMaxY = scrollView.contentSize.height - scrollView.bounds.height + inset.bottom
+        return ContentScrollRange(
+            minX: minX,
+            maxX: max(minX, rawMaxX),
+            minY: minY,
+            maxY: max(minY, rawMaxY)
+        )
+    }
+
+    private static func contentOverflows(_ scrollView: UIScrollView) -> Bool {
+        let range = contentScrollRange(of: scrollView)
+        return range.maxX - range.minX > scrollFocusOverflowEpsilon
+            || range.maxY - range.minY > scrollFocusOverflowEpsilon
+    }
+
+    /// Today's focusable-descendant rule, without treating content-scroll targets as focusable.
+    private static func hasLegacyFocusableDescendant(_ view: UIView) -> Bool {
+        for subview in view.subviews where legacyFocusableExists(in: subview) {
+            return true
+        }
+        return false
+    }
+
+    private static func legacyFocusableExists(in view: UIView) -> Bool {
+        guard !view.isHidden, view.alpha > 0.01 else { return false }
+        if let container = view as? FocusContainer, view.isFocusable {
+            if container.canEnterFocus { return true }
+            return hasLegacyFocusableDescendant(view)
+        }
+        if view.isFocusable { return true }
+        return hasLegacyFocusableDescendant(view)
+    }
+
     // MARK: - Initial focus
 
     /// First focus: on-screen candidate closest to the top-leading corner.
     static func initialCandidate(in root: UIView) -> UIView? {
         let visibleBounds = searchBounds(for: root)
-        let candidates = visibleCandidates(from: collectCandidates(in: root), visibleBounds: visibleBounds)
+        let candidates = visibleCandidates(from: collectCandidates(in: root, allowScrollFocus: true), visibleBounds: visibleBounds)
         guard !candidates.isEmpty else { return nil }
 
         return candidates.min { lhs, rhs in
@@ -165,12 +309,12 @@ enum FocusEngine {
         additionalRoots: [UIView] = []
     ) -> UIView? {
         let frame = originFrame ?? frameInWindow(of: origin)
-        var collected = collectCandidates(in: root, excludingContainerSubtree: excludingContainerSubtree)
+        var collected = collectCandidates(in: root, excludingContainerSubtree: excludingContainerSubtree, allowScrollFocus: true)
         for extra in additionalRoots {
             guard extra !== root, extra !== excludingContainerSubtree else { continue }
             if extra.isDescendant(of: root) { continue }
             if let excluded = excludingContainerSubtree, extra.isDescendant(of: excluded) { continue }
-            collected.append(contentsOf: collectCandidates(in: extra, excludingContainerSubtree: excludingContainerSubtree))
+            collected.append(contentsOf: collectCandidates(in: extra, excludingContainerSubtree: excludingContainerSubtree, allowScrollFocus: true))
         }
         var bounds = searchBounds(for: root) ?? searchBounds(for: origin)
         for extra in additionalRoots {
@@ -184,14 +328,130 @@ enum FocusEngine {
             },
             visibleBounds: bounds
         )
-        return bestCandidate(
+        if !direction.isHorizontal {
+            if let bandHit = nearestVertical(
+                from: frame,
+                direction: direction,
+                candidates: candidates,
+                origin: origin,
+                root: root,
+                excludingContainerSubtree: excludingContainerSubtree
+               ) {
+                return bandHit
+            }
+            return nearestByCenterDistance(from: frame, direction: direction, candidates: candidates)
+        }
+        if let bounds,
+           let rowHit = bestCandidate(
             from: frame,
             direction: direction,
             candidates: candidates,
             searchBounds: bounds,
-            expandPolicy: .all,
+            expandPolicy: .none,
             geometry: .collectionItemFrame
-        )
+           ) {
+            return rowHit
+        }
+        return nearestByCenterDistance(from: frame, direction: direction, candidates: candidates)
+    }
+
+    /// Up/down column. The focused view's x-range is the first band: a button
+    /// at window x 0...100 only sees views that intersect that strip. The
+    /// winner is the closest center, not the smallest vertical gap. An empty
+    /// band widens to each ancestor. A long title's pencil sits outside Play's
+    /// width but inside the detail pane, so that pane is searched before the
+    /// other column's cells.
+    private static func nearestVertical(
+        from originFrame: CGRect,
+        direction: FocusDirection,
+        candidates: [UIView],
+        origin: UIView,
+        root: UIView,
+        excludingContainerSubtree: UIView?
+    ) -> UIView? {
+        if let hit = nearestInVerticalBand(
+            from: originFrame,
+            direction: direction,
+            candidates: candidates,
+            minX: originFrame.minX,
+            maxX: originFrame.maxX
+        ) {
+            return hit
+        }
+
+        var coveredMinX = originFrame.minX
+        var coveredMaxX = originFrame.maxX
+        var ancestor = origin.superview
+        while let view = ancestor {
+            if let excluded = excludingContainerSubtree, view === excluded || view.isDescendant(of: excluded) {
+                break
+            }
+            if view !== root, !view.isDescendant(of: root) {
+                break
+            }
+            let band = frameInWindow(of: view)
+            let widens = band.minX < coveredMinX - 0.5 || band.maxX > coveredMaxX + 0.5
+            if widens,
+               let hit = nearestInVerticalBand(
+                from: originFrame,
+                direction: direction,
+                candidates: candidates,
+                minX: band.minX,
+                maxX: band.maxX
+               ) {
+                return hit
+            }
+            if widens {
+                coveredMinX = min(coveredMinX, band.minX)
+                coveredMaxX = max(coveredMaxX, band.maxX)
+            }
+            if view === root { break }
+            ancestor = view.superview
+        }
+        return nil
+    }
+
+    /// In-heading view in [minX, maxX] whose center is closest to `originFrame`.
+    private static func nearestInVerticalBand(
+        from originFrame: CGRect,
+        direction: FocusDirection,
+        candidates: [UIView],
+        minX: CGFloat,
+        maxX: CGFloat
+    ) -> UIView? {
+        guard maxX - minX > 0.5 else { return nil }
+        let narrowed = candidates.filter { view in
+            let frame = scoringFrame(for: view, direction: direction, geometry: .collectionItemFrame)
+            return frame.maxX > minX + 0.5 && frame.minX < maxX - 0.5
+        }
+        return nearestByCenterDistance(from: originFrame, direction: direction, candidates: narrowed)
+    }
+
+    /// Straight-line distance between centers. Main-axis gap is not the sort key:
+    /// a side cell whose edge is near the button can still have a farther center.
+    private static func nearestByCenterDistance(
+        from originFrame: CGRect,
+        direction: FocusDirection,
+        candidates: [UIView]
+    ) -> UIView? {
+        let originCenter = CGPoint(x: originFrame.midX, y: originFrame.midY)
+        var bestView: UIView?
+        var bestDistance = CGFloat.greatestFiniteMagnitude
+        var bestTie = CGFloat.greatestFiniteMagnitude
+        for view in candidates {
+            let frame = scoringFrame(for: view, direction: direction, geometry: .collectionItemFrame)
+            guard isInHeading(frame, of: originFrame, direction: direction) else { continue }
+            let distance = hypot(frame.midX - originCenter.x, frame.midY - originCenter.y)
+            let tie = frame.minY * 10000 + frame.minX
+            let closer = distance + 0.5 < bestDistance
+            let tied = abs(distance - bestDistance) <= 0.5 && tie < bestTie
+            if bestView == nil || closer || tied {
+                bestView = view
+                bestDistance = distance
+                bestTie = tie
+            }
+        }
+        return bestView
     }
 
     /// Mini-page search inside `host` (a collection cell, header, or similar).
@@ -253,16 +513,15 @@ enum FocusEngine {
 
     /// Geometric pick among raw frames (content space or window space).
     ///
-    /// Horizontal headings keep the row unless `.all` finds the row empty
-    /// (then the nearest in-heading target, e.g. a side pane). Vertical
-    /// headings with expand pick nearest on the main axis so a closer
-    /// overlay wins over a farther in-lane cell.
+    /// `.all` keeps the row or column when one exists, then takes the nearest
+    /// in-heading target (a side pane, once the lane is empty).
     static func bestFrameIndex(
         from originFrame: CGRect,
         direction: FocusDirection,
         frames: [CGRect],
         searchBounds: CGRect,
-        expandPolicy: ExpandPolicy = .verticalOnly
+        expandPolicy: ExpandPolicy = .verticalOnly,
+        wideTargetContainingOriginSharesLane: Bool = false
     ) -> Int? {
         func pick(expandCrossAxis: Bool) -> Int? {
             pickIndex(
@@ -270,7 +529,8 @@ enum FocusEngine {
                 direction: direction,
                 frames: frames,
                 bounds: searchBounds,
-                expandCrossAxis: expandCrossAxis
+                expandCrossAxis: expandCrossAxis,
+                wideTargetContainingOriginSharesLane: wideTargetContainingOriginSharesLane
             )
         }
         switch expandPolicy {
@@ -279,7 +539,7 @@ enum FocusEngine {
         case .verticalOnly:
             return pick(expandCrossAxis: !direction.isHorizontal)
         case .all:
-            if direction.isHorizontal, let lane = pick(expandCrossAxis: false) {
+            if let lane = pick(expandCrossAxis: false) {
                 return lane
             }
             return pick(expandCrossAxis: true)
@@ -301,7 +561,8 @@ enum FocusEngine {
         direction: FocusDirection,
         frames: [CGRect],
         bounds: CGRect,
-        expandCrossAxis: Bool
+        expandCrossAxis: Bool,
+        wideTargetContainingOriginSharesLane: Bool
     ) -> Int? {
         let beam = searchRect(from: origin, direction: direction, bounds: bounds, expandCrossAxis: expandCrossAxis)
         guard beam.width > 0.5, beam.height > 0.5 else { return nil }
@@ -315,7 +576,8 @@ enum FocusEngine {
                 to: target,
                 direction: direction,
                 beam: beam,
-                requireLane: !expandCrossAxis
+                requireLane: !expandCrossAxis,
+                wideTargetContainingOriginSharesLane: wideTargetContainingOriginSharesLane
             ) else {
                 continue
             }
@@ -415,11 +677,17 @@ enum FocusEngine {
         to target: CGRect,
         direction: FocusDirection,
         beam: CGRect,
-        requireLane: Bool
+        requireLane: Bool,
+        wideTargetContainingOriginSharesLane: Bool
     ) -> Score? {
         guard isInHeading(target, of: origin, direction: direction) else { return nil }
         if requireLane {
-            guard sharesLane(origin, target, direction: direction) else { return nil }
+            guard sharesLane(
+                origin,
+                target,
+                direction: direction,
+                wideTargetContainingOriginSharesLane: wideTargetContainingOriginSharesLane
+            ) else { return nil }
         }
 
         let hit = target.intersection(beam)
@@ -449,26 +717,49 @@ enum FocusEngine {
     }
 
     /// Lane pass: the two frames must overlap enough on the cross axis.
-    /// A few pixels of contact from beam padding is not a shared row/column.
+    /// A few pixels of contact from beam padding is not a shared row or column.
     ///
-    /// A full-bleed view always contains a small origin on the cross axis
-    /// (a 28pt nav icon vs a list row). That is not the same column; the
-    /// expand pass should still see nearer centered overlays.
-    static func sharesLane(_ origin: CGRect, _ target: CGRect, direction: FocusDirection) -> Bool {
+    /// Up/down: a target much wider than the origin is not the same column
+    /// unless the overlap covers a real share of that width. A narrow icon must
+    /// not lock onto a full-width row. A narrower target inside a wide origin
+    /// still counts, so Play can move up to the pencil above it.
+    ///
+    /// Left/right: overlap is judged against the shorter height. A tall card
+    /// beside a one-line row still shares that row, because the row sits inside
+    /// the card's vertical span. Judging it against the tall card skips the
+    /// neighbor and the full-width cell then has nowhere to move.
+    ///
+    /// `wideTargetContainingOriginSharesLane`: a section header is much wider
+    /// than a cover, but the cover sits inside it. Collection search treats
+    /// that header as the same column, so it wins over the next cover. Page
+    /// search leaves this off.
+    static func sharesLane(
+        _ origin: CGRect,
+        _ target: CGRect,
+        direction: FocusDirection,
+        wideTargetContainingOriginSharesLane: Bool = false
+    ) -> Bool {
         let overlap: CGFloat
-        let smaller: CGFloat
-        let larger: CGFloat
+        let originCross: CGFloat
+        let targetCross: CGFloat
         if direction.isHorizontal {
             overlap = min(origin.maxY, target.maxY) - max(origin.minY, target.minY)
-            smaller = min(origin.height, target.height)
-            larger = max(origin.height, target.height)
+            originCross = origin.height
+            targetCross = target.height
         } else {
             overlap = min(origin.maxX, target.maxX) - max(origin.minX, target.minX)
-            smaller = min(origin.width, target.width)
-            larger = max(origin.width, target.width)
+            originCross = origin.width
+            targetCross = target.width
         }
+        let smaller = min(originCross, targetCross)
         guard overlap > sameRowOverlapFloor, smaller > 0.5 else { return false }
-        if larger > smaller * 2, overlap < larger * sameRowOverlapRatio {
+        if !direction.isHorizontal,
+           targetCross > originCross * 2,
+           overlap < targetCross * sameRowOverlapRatio {
+            if wideTargetContainingOriginSharesLane,
+               overlap >= originCross * sameRowOverlapRatio {
+                return true
+            }
             return false
         }
         return overlap >= smaller * sameRowOverlapRatio
@@ -589,5 +880,125 @@ enum FocusEngine {
             }
             current = candidate.superview
         }
+    }
+}
+
+/// Eases a content-scroll focus step. Repeat keys move the destination; velocity carries over,
+/// so `setContentOffset(animated:)` is never stacked.
+private final class ContentScrollDriver: NSObject {
+    static let shared = ContentScrollDriver()
+
+    private weak var scrollView: UIScrollView?
+    private var target = CGPoint.zero
+    private var velocity = CGPoint.zero
+    private var link: CADisplayLink?
+
+    func intendedOffset(of scrollView: UIScrollView) -> CGPoint {
+        if self.scrollView === scrollView, link != nil {
+            return target
+        }
+        return scrollView.contentOffset
+    }
+
+    func animate(_ scrollView: UIScrollView, to target: CGPoint) {
+        if self.scrollView !== scrollView {
+            velocity = .zero
+        }
+        self.scrollView = scrollView
+        self.target = target
+        guard link == nil else { return }
+
+        if scrollView.layer.animationKeys()?.isEmpty == false {
+            if let presented = scrollView.layer.presentation()?.bounds.origin {
+                scrollView.layer.removeAllAnimations()
+                scrollView.setContentOffset(presented, animated: false)
+            } else {
+                scrollView.layer.removeAllAnimations()
+            }
+        }
+        let link = CADisplayLink(target: self, selector: #selector(tick(_:)))
+        link.add(to: .main, forMode: .common)
+        self.link = link
+    }
+
+    @objc func tick(_ link: CADisplayLink) {
+        guard let scrollView, scrollView.window != nil else {
+            stop()
+            return
+        }
+        if scrollView.isTracking || scrollView.isDragging {
+            stop()
+            return
+        }
+
+        let dt = CGFloat(min(max(link.targetTimestamp - link.timestamp, 1.0 / 120), 1.0 / 30))
+        let position = scrollView.contentOffset
+        let dx = target.x - position.x
+        let dy = target.y - position.y
+        let lead = max(abs(dx), abs(dy))
+        // One step eases. A held key runs the target further ahead, and the spring tightens to keep up.
+        let response: CGFloat = lead > 360 ? 0.22 : 0.45
+        let dampingRatio: CGFloat = 0.92
+        let omega = 2 * CGFloat.pi / response
+        let limits = limits(of: scrollView)
+        let nextX = step(delta: dx, velocity: &velocity.x, position: position.x, lower: limits.minX, upper: limits.maxX, dt: dt, omega: omega, dampingRatio: dampingRatio)
+        let nextY = step(delta: dy, velocity: &velocity.y, position: position.y, lower: limits.minY, upper: limits.maxY, dt: dt, omega: omega, dampingRatio: dampingRatio)
+
+        if abs(target.x - nextX) < 0.5, abs(target.y - nextY) < 0.5, abs(velocity.x) < 8, abs(velocity.y) < 8 {
+            apply(target, to: scrollView, limits: limits)
+            stop()
+            return
+        }
+        apply(CGPoint(x: nextX, y: nextY), to: scrollView, limits: limits)
+    }
+
+    private func step(
+        delta: CGFloat,
+        velocity: inout CGFloat,
+        position: CGFloat,
+        lower: CGFloat,
+        upper: CGFloat,
+        dt: CGFloat,
+        omega: CGFloat,
+        dampingRatio: CGFloat
+    ) -> CGFloat {
+        let acceleration = omega * omega * delta - 2 * dampingRatio * omega * velocity
+        velocity += acceleration * dt
+        var next = position + velocity * dt
+        if next <= lower {
+            next = lower
+            velocity = 0
+        } else if next >= upper {
+            next = upper
+            velocity = 0
+        }
+        return next
+    }
+
+    private func limits(of scrollView: UIScrollView) -> (minX: CGFloat, maxX: CGFloat, minY: CGFloat, maxY: CGFloat) {
+        let inset = scrollView.adjustedContentInset
+        let minX = -inset.left
+        let minY = -inset.top
+        let maxX = max(minX, scrollView.contentSize.width - scrollView.bounds.width + inset.right)
+        let maxY = max(minY, scrollView.contentSize.height - scrollView.bounds.height + inset.bottom)
+        return (minX, maxX, minY, maxY)
+    }
+
+    private func apply(
+        _ point: CGPoint,
+        to scrollView: UIScrollView,
+        limits: (minX: CGFloat, maxX: CGFloat, minY: CGFloat, maxY: CGFloat)
+    ) {
+        let x = min(max(point.x, limits.minX), limits.maxX)
+        let y = min(max(point.y, limits.minY), limits.maxY)
+        guard abs(x - scrollView.contentOffset.x) > 0.01 || abs(y - scrollView.contentOffset.y) > 0.01 else { return }
+        scrollView.setContentOffset(CGPoint(x: x, y: y), animated: false)
+    }
+
+    private func stop() {
+        link?.invalidate()
+        link = nil
+        velocity = .zero
+        scrollView = nil
     }
 }

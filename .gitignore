@@ -92,26 +92,28 @@ iOSInjectionProject/
 # Out of sync
 CoresSources
 Dependencies/*
-!Dependencies/Libretro
 i18n/
-Scripts/System.core.ver
 ManicEmu/ManicEmu/Resources/System.core
+ManicEmu/ManicEmuTV/Resources/SystemTV.core
+Github Issues
+
 AppStoreConnect
+SideloadStore
+cloudflare
 
 #claude code
 .claude
 CLAUDE.md
 SKILL.md
-.xcodebuildmcp
 
 #cursor
 .cursor
 
 # localize working patches
-Scripts/localize
-Scripts/find_unused_resources.py
-Scripts/find_unused_types.py
-
+Scripts/
+!Scripts/tvos/sync_document_types.py
+!Scripts/GenSystemCore.sh
+!Scripts/VerifyLFS.sh
 
 #vscode
 .vscode

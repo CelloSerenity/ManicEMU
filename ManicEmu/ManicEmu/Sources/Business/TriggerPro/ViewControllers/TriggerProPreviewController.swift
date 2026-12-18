@@ -89,6 +89,7 @@ class TriggerProPreviewController: BaseViewController {
     private lazy var addButton: UIView = {
         let view = UIView()
         view.enablePressEffect = true
+        view.focusEffectStyle = .roundCorner
         let iconContainerView = RoundAndBorderView(roundCorner: .allCorners, radius: R.Size.CornerRadiusMedium)
         iconContainerView.backgroundColor = R.Color.BackgroundPrimary
         view.addSubview(iconContainerView)
@@ -144,6 +145,11 @@ class TriggerProPreviewController: BaseViewController {
         }
         view.attributedPlaceholder = NSAttributedString(string: trigger.defaultName, attributes: [.font: R.Font.Body(), .foregroundColor: R.Color.LabelTertiary])
         view .returnKeyType = .done
+        view.isFocusable = true
+        view.onFocusConfirm = { [weak self] in
+            self?.titleTextField.becomeFirstResponder()
+            return true
+        }
         return view
     }()
     
@@ -180,7 +186,11 @@ class TriggerProPreviewController: BaseViewController {
         }
     }
     
-    init(gameType: GameType, trigger: Trigger? = nil, preferredSkinID: String? = nil, hideControls: Bool = false) {
+    init(gameType: GameType,
+         trigger: Trigger? = nil,
+         preferredSkinID: String? = nil,
+         hideControls: Bool = false,
+         window: UIWindow) {
         let realm = Database.realm
         self.defaultSkin = ControllerSkin.standardControllerSkin(for: gameType)!
         if let preferredSkinID,
@@ -190,7 +200,7 @@ class TriggerProPreviewController: BaseViewController {
         } else {
             self.skin = self.defaultSkin
         }
-        self.traits = ControllerSkin.Traits.defaults(for: UIWindow.applicationWindow ?? UIWindow(frame: .init(origin: .zero, size: R.Size.WindowSize)))
+        self.traits = ControllerSkin.Traits.defaults(for: UIWindow.applicationWindow ?? UIWindow(frame: .init(origin: .zero, size: R.Size.ApplicationWindowSize)))
         if let trigger {
             //将数据库实例转换为临时实例 为了更方便的修改 保存的时候统一修改数据库
             self.trigger = trigger.copyTrigger()
@@ -208,9 +218,9 @@ class TriggerProPreviewController: BaseViewController {
         view.addSubview(controlView)
         
         var needToRotate = false
-        if traits.orientation == .portrait && (UIDevice.currentOrientation == .landscapeLeft || UIDevice.currentOrientation == .landscapeRight) {
+        if traits.orientation == .portrait && window.size.IsRelativelyWideRectangle {
             needToRotate = true
-        } else if traits.orientation == .landscape && (UIDevice.currentOrientation == .portrait || UIDevice.currentOrientation == .portraitUpsideDown) {
+        } else if traits.orientation == .landscape && !window.size.IsRelativelyWideRectangle {
             needToRotate = true
         }
         
@@ -218,7 +228,7 @@ class TriggerProPreviewController: BaseViewController {
             controlView.snp.makeConstraints { make in
                 make.center.equalToSuperview()
                 if let aspectRatio = skin.aspectRatio(for: traits) {
-                    let frame = AVMakeRect(aspectRatio: aspectRatio, insideRect: CGRect(origin: .zero, size: CGSize(width: R.Size.WindowHeight, height: R.Size.WindowWidth)))
+                    let frame = AVMakeRect(aspectRatio: aspectRatio, insideRect: CGRect(origin: .zero, size: R.Size.ApplicationWindowSize.swapSide))
                     make.size.equalTo(frame.size)
                 }
             }
@@ -227,20 +237,16 @@ class TriggerProPreviewController: BaseViewController {
             controlView.snp.makeConstraints { make in
                 make.center.equalToSuperview()
                 if let aspectRatio = skin.aspectRatio(for: traits) {
-                    let frame = AVMakeRect(aspectRatio: aspectRatio, insideRect: CGRect(origin: .zero, size: R.Size.WindowSize))
+                    let frame = AVMakeRect(aspectRatio: aspectRatio, insideRect: CGRect(origin: .zero, size: R.Size.ApplicationWindowSize))
                     make.size.equalTo(frame.size)
                 }
             }
         }
         
         view.addSubview(navigationView)
-        navigationView.snp.makeConstraints { make in
-            make.leading.trailing.equalTo(view.safeAreaLayoutGuide)
-            make.top.equalToSuperview().offset(R.Size.ContentInsetTop)
-            make.height.equalTo(R.Size.NavigationHeight)
-        }
+        updateNavigationViewConstraints()
         
-        if let skinFrames = skin.getFrames() {
+        if let skinFrames = skin.getFrames(window: window) {
             controlView.addSubview(gameViewBackgroundView)
             gameViewBackgroundView.snp.makeConstraints { make in
                 make.leading.equalTo(skinFrames.mainGameViewFrame.minX)
@@ -326,6 +332,50 @@ class TriggerProPreviewController: BaseViewController {
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
         AppDelegate.orientation = R.Config.DefaultOrientation
+    }
+    
+    override var prefersStatusBarHidden: Bool {
+        if UIDevice.isPhoneDuo {
+             return true
+        }
+        return super.prefersStatusBarHidden
+    }
+    
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        if UIDevice.isPhoneDuo {
+            updateNavigationViewConstraints()
+        }
+    }
+    
+    private func updateNavigationViewConstraints() {
+        navigationView.snp.remakeConstraints { make in
+            if UIDevice.isPhoneDuoOuter && UIDevice.currentOrientation == .landscapeRight {
+                if let cameraArea = DuoLayoutKit.sideStrip()?.cameraArea() {
+                    make.leading.equalToSuperview().inset(cameraArea.width - R.Size.ContentSpaceMedium)
+                    make.top.equalToSuperview().offset((cameraArea.height - R.Size.NavigationHeight)/2)
+                } else {
+                    make.leading.equalToSuperview().inset(R.Size.iPhoneDuoOuterCameraEdge + R.Size.iPhoneDuoOuterCameraSize.width - R.Size.ContentSpaceMedium)
+                    make.top.equalToSuperview().offset(R.Size.iPhoneDuoOuterCameraEdge)
+                }
+                make.trailing.equalToSuperview()
+            } else {
+                if UIDevice.isPhoneDuo {
+                    make.leading.equalToSuperview()
+                    if UIDevice.isPhoneDuoOuter {
+                        make.top.equalToSuperview().offset(21.5)
+                        make.trailing.equalToSuperview().inset(64)
+                    } else {
+                        make.trailing.equalToSuperview()
+                        make.top.equalToSuperview().offset(UIDevice.isPhoneDuoSplitView ? R.Size.ContentSpaceLarge : R.Size.ContentInsetTop(window: hostingWindow))
+                    }
+                } else {
+                    make.leading.trailing.equalTo(view.safeAreaLayoutGuide)
+                    make.top.equalToSuperview().offset(R.Size.ContentInsetTop(window: hostingWindow))
+                }
+            }
+            make.height.equalTo(R.Size.NavigationHeight)
+        }
     }
     
     private func getInputs() -> [String] {

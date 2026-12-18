@@ -13,7 +13,6 @@ import ZipArchive
 import ZIPFoundation
 import IceCream
 import SmartCodable
-import Citra
 import PLzmaSDK
 import Unrar
 
@@ -22,31 +21,67 @@ class FilesImporter: NSObject {
     private override init() {}
     private var manualHandle: (([URL])->Void)? = nil
     private var cancelHandle: (() -> Void)? = nil
+    private weak var scene: UIWindowScene? = nil
     
     func presentImportController(supportedTypes: [UTType] = UTType.allTypes,
                                  allowsMultipleSelection: Bool = true,
                                  manualHandle: (([URL])->Void)? = nil,
                                  cancelHandle: (() -> Void)? = nil,
-                                 appControllerPresent: Bool = false) {
+                                 appControllerPresent: Bool = false,
+                                 in scene: UIWindowScene?) {
+        #if os(tvOS)
+        // Apple TV has no document picker. Files come back through Wi-Fi or a saved network service.
+        self.manualHandle = manualHandle
+        self.cancelHandle = cancelHandle
+        self.scene = scene
+        TVFilesImporter.present(supportedTypes: supportedTypes,
+                                allowsMultipleSelection: allowsMultipleSelection,
+                                in: scene,
+                                completion: { [weak self] urls in
+            guard let self else { return }
+            if let manualHandle = self.manualHandle {
+                manualHandle(urls)
+            } else {
+                FilesImporter.importFiles(urls: urls, in: self.scene)
+            }
+            self.manualHandle = nil
+            self.cancelHandle = nil
+        }, cancel: { [weak self] in
+            self?.cancelHandle?()
+            self?.manualHandle = nil
+            self?.cancelHandle = nil
+        })
+        #else
         let documentPickerViewController = UIDocumentPickerViewController(forOpeningContentTypes: supportedTypes, asCopy: true)
         documentPickerViewController.delegate = self
         documentPickerViewController.overrideUserInterfaceStyle = UIDevice.isDarkMode ? .dark : .light
         documentPickerViewController.allowsMultipleSelection = allowsMultipleSelection
-        documentPickerViewController.modalPresentationStyle = .formSheet
+        if #available(iOS 27.1, tvOS 27.1, *), DuoTabletopKit.isTabletopMode {
+            documentPickerViewController.modalPresentationStyle = .overFullScreen
+        } else {
+            documentPickerViewController.modalPresentationStyle = .formSheet
+        }
         documentPickerViewController.sheetPresentationController?.preferredCornerRadius = R.Size.CornerRadiusLarge
-        topViewController(appController: appControllerPresent)?.present(documentPickerViewController, animated: true)
+        if appControllerPresent {
+            topApplicationViewController()?.present(documentPickerViewController, animated: true)
+        } else {
+            topViewController(in: scene)?.present(documentPickerViewController, animated: true)
+        }
         self.manualHandle = manualHandle
         self.cancelHandle = cancelHandle
+        self.scene = scene
+        #endif
     }
 }
 
+#if !os(tvOS)
 extension FilesImporter: UIDocumentPickerDelegate {
     func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
         if manualHandle != nil {
             manualHandle?(urls)
             manualHandle = nil
         } else {
-            FilesImporter.importFiles(urls: urls)
+            FilesImporter.importFiles(urls: urls, in: scene)
         }
     }
     
@@ -55,6 +90,7 @@ extension FilesImporter: UIDocumentPickerDelegate {
         cancelHandle = nil
     }
 }
+#endif
 
 extension FilesImporter {
     //Pre-processed information specifically for PSP games
@@ -91,6 +127,7 @@ extension FilesImporter {
     static func importFiles(urls: [URL],
                             preErrors: [ImportError] = [],
                             silentMode: Bool = PlayViewController.isGaming,
+                            in scene: UIWindowScene?,
                             importCompletion: (()->Void)? = nil) {
         if urls.isEmpty {
             UIView.hideLoading()
@@ -294,7 +331,7 @@ extension FilesImporter {
                             
                             group.notify(queue: .main) {
                                 //导入游戏成功
-                                if let home = topViewController(appController: true) as? HomeViewController,
+                                if let home = topApplicationViewController() as? HomeViewController,
                                     home.homeTabBar.currentSelection == .games {
                                     UIView.makeToast(message: R.string.localizable.importGameSuccessTitle())
                                 } else {
@@ -314,7 +351,7 @@ extension FilesImporter {
                                                      confirmAction: {
                                         UIView.hideAllAlert {
                                             if importGames.count == 1 {
-                                                startGame(gameId: importGames.first!.id)
+                                                startGame(gameId: importGames.first!.id, in: scene)
                                             } else {
                                                 NotificationCenter.default.post(name: R.NotificationName.HomeSelectionChange, object: HomeTabBar.BarSelection.games)
                                             }
@@ -328,7 +365,7 @@ extension FilesImporter {
                             if SkinSettingsView.hasShownInstance {
                                 UIView.makeToast(message: R.string.localizable.importSkinSuccessTitle())
                             } else {
-                                //导入皮肤成功
+                                // Skin import succeeded
                                 UIView.makeAlert(title: R.string.localizable.importSkinSuccessTitle(),
                                                  detail: R.string.localizable.importSkinSuccessDetail(String.successMessage(from: importSkins)),
                                                  confirmTitle: R.string.localizable.checkTitle(),
@@ -348,7 +385,7 @@ extension FilesImporter {
                                 })
                             }
                         } else if importGameSaves.count > 0 && importGames.count == 0 && importSkins.count == 0 {
-                            //导入存档成功
+                            // Save import succeeded
                             let detail: String
                             var confirmTitle: String? = nil
                             if importGameSaves.count == 1 {
@@ -362,7 +399,7 @@ extension FilesImporter {
                                              confirmTitle: confirmTitle,
                                              confirmAction: {
                                 UIView.hideAllAlert {
-                                    startGame(gameId: importGameSaves.first!.id)
+                                    startGame(gameId: importGameSaves.first!.id, in: scene)
                                 }
                             })
                         } else if importGameSaves.count > 0 || importGames.count > 0 || importSkins.count > 0 {
@@ -405,10 +442,10 @@ extension FilesImporter {
         }
     }
     
-    private static func startGame(gameId: String) {
+    private static func startGame(gameId: String, in scene: UIWindowScene?) {
         let realm = Database.realm
         if let game = realm.object(ofType: Game.self, forPrimaryKey: gameId) {
-            game.handleTapAction()
+            game.handleTapAction(in: scene)
         }
     }
     
@@ -455,22 +492,36 @@ extension FilesImporter {
                 importSymbianGame(url: url, completion: completion)
                 return
             }
+#if !SIMULATOR
+            if isPSVPackageURL(url) {
+                importPSVGame(url: url, completion: completion)
+                return
+            }
+#endif
             let realm = Database.realm
             var ciaTitleUrl: URL? = nil
             let originalUrl = url
             var url = url
-            var threeDSGameInfo: CitraGameInformation? = nil
+#if !SIMULATOR
+            var threeDSGameInfo: ThreeDS.GameInfo? = nil
             if FileType.get3DSExtensions().contains([url.pathExtension.lowercased()]) {
+                if ThreeDS.isEncryptedROM(at: url), !ThreeDS.hasAesKeys {
+                    Log.debug("Encrypted 3DS ROM imported without aes_keys.txt")
+                    Self.discardRommPending(fileName: originalUrl.lastPathComponent)
+                    completion?(nil, nil, .decryptFailed(fileName: url.lastPathComponent))
+                    return
+                }
                 if url.pathExtension.lowercased() == "cia" {
                     Log.debug("开始安装")
-                    let status = CitraCore.shared().importGame(at: url)
-                    let ciaInfo = CitraCore.shared().getCIAInfo(url: url, isSdmc: true)
+                    let status = ThreeDS.installCia(at: url)
+                    let ciaInfo = ThreeDS.getCiaInfo(url: url, isSdmc: true)
                     if let titlePath = ciaInfo.titlePath {
                         ciaTitleUrl = URL(fileURLWithPath: titlePath)
                     }
                     guard let ciaPath = ciaInfo.contentPath else {
                         Log.debug("安装CIA出错，无法获取CIA的安装路径")
                         Self.removeCIA(ciaTitleUrl: ciaTitleUrl)
+                        Self.discardRommPending(fileName: originalUrl.lastPathComponent)
                         completion?(nil, nil, .badFile(fileName: url.lastPathComponent.deletingPathExtension))
                         return
                     }
@@ -485,31 +536,36 @@ extension FilesImporter {
                             DispatchQueue.main.async {
                                 UIView.makeToast(message: R.string.localizable.threeDSUpdateInstallSuccess(), identifier: "threeDSUpdateInstallSuccess")
                             }
+                            Self.discardRommPending(fileName: originalUrl.lastPathComponent)
                             completion?(nil, nil, nil)
                             return
                         }
                     case .errorEncrypted:
                         Log.debug("CIA加密了")
                         Self.removeCIA(ciaTitleUrl: ciaTitleUrl)
+                        Self.discardRommPending(fileName: originalUrl.lastPathComponent)
                         completion?(nil, nil, .decryptFailed(fileName: url.lastPathComponent))
                         return
                     default:
                         Log.debug("CIA安装失败")
                         Self.removeCIA(ciaTitleUrl: ciaTitleUrl)
+                        Self.discardRommPending(fileName: originalUrl.lastPathComponent)
                         completion?(nil, nil, .badFile(fileName: url.lastPathComponent))
                         return
                     }
                 }
-                if let gameInfo = CitraCore.shared().information(for: url) {
+                if let gameInfo = ThreeDS.getGameInfo(for: url) {
                     Log.debug("获取游戏信息 identifier:\(gameInfo.identifier) title:\(gameInfo.title)")
                     threeDSGameInfo = gameInfo
                 } else {
                     Log.debug("无法获取3DS ROM信息")
                     Self.removeCIA(ciaTitleUrl: ciaTitleUrl)
+                    Self.discardRommPending(fileName: originalUrl.lastPathComponent)
                     completion?(nil, nil, .badFile(fileName: url.lastPathComponent))
                     return
                 }
             }
+#endif
             
             if let hash = FileHashUtil.truncatedHash(url: url) {
                 guard tryBeginProcessing(hash) else {
@@ -532,7 +588,8 @@ extension FilesImporter {
                 }
                 
                 if let game = realm.object(ofType: Game.self, forPrimaryKey: hash) {
-                    //游戏已经存在于数据库中
+                    // Already in the library: drop the pending RomM link so an old game is not rebound.
+                    Self.discardRommPending(fileName: originalUrl.lastPathComponent)
                     if game.isRomExtsts {
                         //游戏文件也存在
                         Log.debug("导入游戏失败，游戏已经存在数据库")
@@ -551,10 +608,9 @@ extension FilesImporter {
                                     try FileManager.safeCopyItem(at: item, to: URL(fileURLWithPath: romParentPath.appendingPathComponent(item.lastPathComponent)), shouldReplace: true)
                                 }
                                 // Upload all files (main + companions) to iCloud
-                                SyncManager.upload(localFilePath: romUrl.path)
-                                for item in items {
-                                    SyncManager.upload(localFilePath: romParentPath.appendingPathComponent(item.lastPathComponent))
-                                }
+                                FilesSyncManager.shared.uploadROMFiles(for: game, extraFiles: items.map {
+                                    URL(fileURLWithPath: romParentPath.appendingPathComponent($0.lastPathComponent))
+                                })
                                 recoverDeletedGame(game, realm: realm, recoverFaile: {
                                     completion?(game.id, game.name, nil)
                                 })
@@ -562,6 +618,7 @@ extension FilesImporter {
                                 
                             } else {
                                 try FileManager.safeCopyItem(at: url, to: game.romUrl, shouldReplace: true)
+                                FilesSyncManager.shared.uploadROMFiles(for: game)
                                 //文件复制成功
                                 recoverDeletedGame(game, realm: realm, recoverFaile: {
                                     completion?(game.id, game.name, nil)
@@ -582,7 +639,7 @@ extension FilesImporter {
                     game.name = originalUrl.deletingPathExtension().lastPathComponent
                     game.fileExtension = url.pathExtension
                     game.importDate = Date()
-                    
+#if !SIMULATOR
                     //handle 3ds game info
                     if let threeDSGameInfo {
                         //读取3DS信息
@@ -602,6 +659,7 @@ extension FilesImporter {
                             }
                         }
                     }
+#endif
                     
                     //handle psp pbp game
                     let isPSPPBP = isPSPPBPGame(url: url)
@@ -623,23 +681,37 @@ extension FilesImporter {
                     
                     var gameType = isPSPPBP ? .psp : GameType(fileExtension: game.fileExtension)
                     
-                    if game.fileExtension.lowercased() == "zip" && MAMEKit.isSupportTitle(fileName: game.name) {
+                    if (game.fileExtension.lowercased() == "zip" || game.fileExtension.lowercased() == "7z") &&
+                        MAMEKit.isSupportTitle(fileName: game.name) {
                         gameType = .arcade
+                        if R.Strings.NaomiTitles.contains(game.name) {
+                            game.extras = [ExtraKey.arcadeType.rawValue: 1].jsonData()
+                        } else if R.Strings.AtomiswaveTitles.contains(game.name) {
+                            game.extras = [ExtraKey.arcadeType.rawValue: 2].jsonData()
+                        } else if R.Strings.SegaSPTitles.contains(game.name) {
+                            game.extras = [ExtraKey.arcadeType.rawValue: 3].jsonData()
+                        }
+                        if let mameInfo = MAMEKit.getMAMEInfo(fileName: game.name) {
+                            game.aliasName = mameInfo.name
+                        }
                     }
                     
                     if gameType != .notSupport {
                         game.gameType = gameType
                         ///Handling game info for specific game types.
-                        
-                        //archde
-                        if gameType == .arcade, let mameInfo = MAMEKit.getMAMEInfo(fileName: game.name) {
-                            game.aliasName = mameInfo.name
-                        }
 #if !SIDE_LOAD
-                        //32x mcd
+#if os(tvOS)
+                        //32x mcd Force the default core
+                        if game.gameType == ._32x {
+                            game.defaultCore = 2
+                        } else if gameType == .mcd {
+                            game.defaultCore = 3
+                        }
+#else
                         if game.gameType == ._32x || gameType == .mcd {
                             game.defaultCore = 1
                         }
+#endif
 #endif
                         
                         //Using the default core configured by the user.
@@ -653,6 +725,13 @@ extension FilesImporter {
                         if game.gameType == .j2me, let j2MEManifest = J2MEManifest.read(from: url.path) {
                             game.aliasName = j2MEManifest.displayName
                             game.extras = [ExtraKey.j2meScreenSize.rawValue: j2MEManifest.screenSize.stringValue].jsonData()
+                            if let iconData = j2MEManifest.imageData {
+                                game.gameCover = CreamAsset.create(objectID: game.id, propName: "gameCover", data: iconData)
+                            }
+                        }
+
+                        if game.gameType == .flash, let coverData = FLASHCover.extractJPEGData(from: url) {
+                            game.gameCover = CreamAsset.create(objectID: game.id, propName: "gameCover", data: coverData)
                         }
                         
                         //Obtain the game code for PSP.
@@ -660,17 +739,27 @@ extension FilesImporter {
                             game.extras = [ExtraKey.PSPGameCode.rawValue: gameCode].jsonData()
                         }
 
-                        if game.isDolphinCore, let dolphinID = DolphinGameID.read(from: url) {
-                            if let extras = game.extras,
-                               let data = Game.updateExtra(extras: extras, key: ExtraKey.dolphinGameID.rawValue, value: dolphinID) {
-                                game.extras = data
-                            } else {
-                                game.extras = [ExtraKey.dolphinGameID.rawValue: dolphinID].jsonData()
+                        if game.isDolphinCore {
+                            if let dolphinID = DolphinGameID.read(from: url) {
+                                if let extras = game.extras,
+                                   let data = Game.updateExtra(extras: extras, key: ExtraKey.dolphinGameID.rawValue, value: dolphinID) {
+                                    game.extras = data
+                                } else {
+                                    game.extras = [ExtraKey.dolphinGameID.rawValue: dolphinID].jsonData()
+                                }
                             }
+                            game.region = 1
                         }
                         
                         if game.gameType == .ngp {
                             game.extras = [ExtraKey.gameTypeCategory.rawValue: 1].jsonData()
+                        }
+                        
+                        if game.gameType == .wsc {
+                            let ext = url.pathExtension.lowercased()
+                            if ext == "ws" || ext == "pc2" || ext == "pcv2" {
+                                game.extras = [ExtraKey.gameTypeCategory.rawValue: 1].jsonData()
+                            }
                         }
                         
                         do {
@@ -690,16 +779,28 @@ extension FilesImporter {
                                 }
                             }
                             do {
-                                try realm.write { realm.add(game) }
-                                SyncManager.upload(localFilePath: game.romUrl.path)
-                                // Upload companion files (.bin, .img, .sub, etc.) for multi-file ROMs
-                                if items.count > 0 {
-                                    let romParentPath = game.romUrl.path.deletingLastPathComponent
-                                    for item in items {
-                                        SyncManager.upload(localFilePath: romParentPath.appendingPathComponent(item.lastPathComponent))
-                                    }
+                                try realm.write {
+                                    FilesSyncPolicy.applyDefaultROMSyncFlag(to: game)
+                                    realm.add(game)
                                 }
-                                OnlineCoverManager.shared.addCoverMatch(OnlineCoverManager.CoverMatch(game: game))
+                                FilesSyncManager.shared.uploadROMFiles(for: game, extraFiles: items.map {
+                                    URL(fileURLWithPath: game.romUrl.path.deletingLastPathComponent.appendingPathComponent($0.lastPathComponent))
+                                })
+                                if RommLibrary.shared.hasPendingLink(fileName: originalUrl.lastPathComponent)
+                                    || RommLibrary.shared.hasPendingLink(fileName: game.fileName) {
+                                    Log.debug("[RomM] import success, apply sidecar original=\(originalUrl.lastPathComponent) gameFile=\(game.fileName) gameId=\(game.id)")
+                                    RommLibrary.shared.applyAfterImport(gameId: game.id, fileName: originalUrl.lastPathComponent)
+                                } else {
+                                    Log.debug("[RomM] import success, no pending link original=\(originalUrl.lastPathComponent) gameFile=\(game.fileName)")
+                                    OnlineCoverManager.shared.addCoverMatch(OnlineCoverManager.CoverMatch(game: game))
+                                }
+                                #if os(tvOS)
+                                TVStorage.shared.recordImportedGame(id: game.id,
+                                                                    name: game.name,
+                                                                    gameType: game.gameType.localizedShortName,
+                                                                    fileName: game.fileName,
+                                                                    sourceFileName: originalUrl.lastPathComponent)
+                                #endif
                                 completion?(game.id, game.gameType == ._3ds ? (game.displayName) : game.name, nil)
                                 
                                 return
@@ -709,6 +810,7 @@ extension FilesImporter {
                                 if let ciaTitleUrl {
                                     try? FileManager.safeRemoveItem(at: ciaTitleUrl)
                                 }
+                                Self.discardRommPending(fileName: originalUrl.lastPathComponent)
                                 completion?(nil, nil, .writeDatabase(fileName: game.name))
                                 return
                             }
@@ -718,6 +820,7 @@ extension FilesImporter {
                             if let ciaTitleUrl {
                                 try? FileManager.safeRemoveItem(at: ciaTitleUrl)
                             }
+                            Self.discardRommPending(fileName: originalUrl.lastPathComponent)
                             completion?(nil, nil, .badCopy(fileName: game.name))
                             return
                         }
@@ -725,6 +828,7 @@ extension FilesImporter {
                         //无法识别文件类型
                         Log.debug("导入游戏失败，后缀不正确\(game.fileName)")
                         Self.removeCIA(ciaTitleUrl: ciaTitleUrl)
+                        Self.discardRommPending(fileName: originalUrl.lastPathComponent)
                         completion?(nil, nil, .badExtension(fileName: game.name))
                         return
                     }
@@ -733,10 +837,15 @@ extension FilesImporter {
                 //无法计算文件哈希
                 Log.debug("导入游戏失败，无法计算文件哈希")
                 Self.removeCIA(ciaTitleUrl: ciaTitleUrl)
+                Self.discardRommPending(fileName: originalUrl.lastPathComponent)
                 completion?(nil, nil, .unableToHash(fileName: url.lastPathComponent))
                 return
             }
         }
+    }
+    
+    private static func discardRommPending(fileName: String) {
+        RommLibrary.shared.discardPendingLink(fileName: fileName)
     }
     
     private static func removeCIA(ciaTitleUrl: URL?) {
@@ -872,7 +981,6 @@ extension FilesImporter {
                             try realm.write {
                                 realm.add(skin)
                             }
-                            SyncManager.upload(localFilePath: skin.fileURL.path)
                             completion?(skin.name, nil)
                             return
                         } catch {
@@ -1249,31 +1357,27 @@ extension FilesImporter {
                         continue
                     }
                     for fileName in fileNames {
-                        //读取m3u的每一行
+                        // Read each playlist entry and require the referenced file to be in this import batch.
                         if !fileName.isEmpty {
-                            //查询这个文件是否存在
                             if let fileUrl = urls.first(where: { $0.lastPathComponent == fileName}) {
-                                if fileUrl.pathExtension.lowercased() == "cue" {
-                                    //cue文件则从cueItems中进行判断
-                                    if let cue = multiFileItems.first(where: { $0.url.lastPathComponent == fileName }) {
-                                        //cue文件存在 则排除这个cue
-                                        excludeMultiFiles.append(cue)
-                                        excludeUrls.append(cue.url)
-                                        m3uFiles.append(cue.url)
-                                        m3uFiles.append(contentsOf: cue.files)
+                                let playlistExt = fileUrl.pathExtension.lowercased()
+                                if playlistExt == "cue" || playlistExt == "gdi" {
+                                    // Attach cue/gdi companion tracks so they are not imported as separate games.
+                                    if let companion = multiFileItems.first(where: { $0.url.lastPathComponent == fileName }) {
+                                        excludeMultiFiles.append(companion)
+                                        excludeUrls.append(companion.url)
+                                        m3uFiles.append(companion.url)
+                                        m3uFiles.append(contentsOf: companion.files)
                                     } else {
-                                        //m3u中的不包含这个cue文件 说明这个m3u不合法，文件有缺失 则不导入这个m3u文件，并且将m3u中的其他文件也一并排除
                                         isBadM3u = true
                                         missFileName = fileName
                                     }
                                 } else {
-                                    //文件存在 则将这个文件排除，不再需要导入
                                     excludeUrls.append(fileUrl)
                                     m3uFiles.append(fileUrl)
                                 }
 
                             } else {
-                                //m3u中的文件不存在 说明这个m3u不合法，文件有缺失 则不导入这个m3u文件，并且将m3u中的其他文件也一并排除
                                 isBadM3u = true
                                 missFileName = fileName
                                 break
@@ -1281,10 +1385,9 @@ extension FilesImporter {
                         }
                     }
                     if isBadM3u {
-                        //排除错误文件
                         excludeUrls.append(url)
                         for fileName in fileNames {
-                            if fileName.pathExtension.lowercased() == "cue" {
+                            if fileName.pathExtension.lowercased() == "cue" || fileName.pathExtension.lowercased() == "gdi" {
                                 excludeMultiFiles.append(contentsOf: multiFileItems.filter({ $0.url.lastPathComponent == fileName }))
                             } else {
                                 excludeUrls.append(contentsOf: urls.filter({ $0.lastPathComponent == fileName }))
@@ -1292,12 +1395,10 @@ extension FilesImporter {
                         }
                         resultErrors.append(.missingFile(errorFileName: url.lastPathComponent, missingFileName: missFileName))
                     } else {
-                        //m3u文件合法
                         resultUrls.append(url)
                         resultM3uItems.append(MultiFileRom(url: url, files: m3uFiles))
                     }
                 } else {
-                    //无法读取m3u文件
                     resultErrors.append(.badFile(fileName: url.lastPathComponent))
                 }
             } else {
@@ -1305,7 +1406,6 @@ extension FilesImporter {
             }
         }
         
-        //排除m3u的files
         resultUrls.removeAll(where: { excludeUrls.contains([$0]) })
         
         let resultCueItems = multiFileItems.filter { originCue in
@@ -1813,6 +1913,459 @@ extension FilesImporter {
             completion?(nil, nil, .writeDatabase(fileName: originalName))
         }
     }
+    
+#if !SIMULATOR
+    private static func isPSVPackageURL(_ url: URL) -> Bool {
+        ["vpk", "pkg", "vci"].contains(url.pathExtension.lowercased())
+    }
+    
+    private enum PSVLicenseAnswer {
+        case zrif(String)
+        case installed
+        case cancelled
+        case failed(String)
+    }
+    
+    /// Reference so the prompt closures stay Sendable. `DispatchQueue.async` rejects a captured `var`.
+    private final class PSVLicenseBox {
+        var answer = PSVLicenseAnswer.cancelled
+    }
+    
+    private static func psvNeedsLicense(_ message: String) -> Bool {
+        let lower = message.lowercased()
+        return lower.contains("needs its license") || lower.contains("zrif") || lower.contains("work.bin")
+    }
+    
+    /// Asks on the main thread. Call from a background queue.
+    private static func askPSVLicense(sourceName: String) -> PSVLicenseAnswer {
+        let semaphore = DispatchSemaphore(value: 0)
+        let box = PSVLicenseBox()
+        DispatchQueue.main.async {
+            UIView.hideLoading()
+            ChevronSheetView.show(icon: .symbolImage(R.image.key_iconSymbols()),
+                                  title: R.string.localizable.psvEncryptionTitle(),
+                                  detail: R.string.localizable.psvEncryptionDesc(sourceName),
+                                  stringOptions: [
+                                    R.string.localizable.psvEnterZRIF(),
+                                    R.string.localizable.psvUploadLicense()
+                                  ]) { index in
+                guard let index else {
+                    semaphore.signal()
+                    return
+                }
+                if index == 0 {
+                    LimitedTextInputView.show(icon: .symbolImage(R.image.key_iconSymbols()),
+                                              title: "zRIF",
+                                              detail: R.string.localizable.psvzrifDetail(),
+                                              limitedType: .normal(maxTextSize: 512),
+                                              confirmAction: { result in
+                        if let text = result as? String, !text.trimmed.isEmpty {
+                            box.answer = .zrif(text.trimmed)
+                        }
+                        semaphore.signal()
+                    }, cancelAction: {
+                        semaphore.signal()
+                    })
+                } else {
+                    if let rif = UTType(filenameExtension: "rif"), let bin = UTType(filenameExtension: "bin") {
+                        FilesImporter.shared.presentImportController(supportedTypes: [rif, bin],
+                                                                     allowsMultipleSelection: false,
+                                                                     manualHandle: { urls in
+                            guard let url = urls.first else {
+                                semaphore.signal()
+                                return
+                            }
+                            DispatchQueue.global(qos: .userInitiated).async {
+                                do {
+                                    try PSVEmulatorBridge.installLicense(at: url)
+                                    box.answer = .installed
+                                } catch {
+                                    box.answer = .failed(error.localizedDescription)
+                                }
+                                semaphore.signal()
+                            }
+                        }, cancelHandle: {
+                            semaphore.signal()
+                        }, in: nil)
+                    } else {
+                        semaphore.signal()
+                    }
+                }
+            }
+        }
+        semaphore.wait()
+        return box.answer
+    }
+    
+    private static func installPSVFile(at url: URL, zrif: String?) -> Result<[PSVInstalledApp], Error> {
+        do {
+            return .success(try PSVEmulatorBridge.installFile(at: url, zrif: zrif))
+        } catch {
+            return .failure(error)
+        }
+    }
+    
+    private static func showImportLoading() {
+        DispatchQueue.main.async {
+            UIView.makeLoading()
+        }
+    }
+    
+    private static func importPSVGame(url: URL, completion: ((_ gameId: String?, _ gameName: String?, _ error: ImportError?) -> Void)?) {
+        let outcome = importPSVContents(url: url,
+                                        sourceName: url.deletingPathExtension().lastPathComponent,
+                                        fileExtension: url.pathExtension,
+                                        replaceGameID: nil,
+                                        removePackage: false)
+        completion?(outcome.id, outcome.name, outcome.error)
+    }
+    
+    /// Installs a package that was copied in as a zip, then records the Vita title on that library row.
+    static func installSelectedPSV(games: [Game]) {
+        let items = games.map { (id: $0.id, path: $0.romUrl.path, name: $0.name, ext: $0.fileExtension) }
+        UIView.makeLoading()
+        DispatchQueue.global(qos: .userInitiated).async {
+            var errors: [ImportError] = []
+            for item in items {
+                let outcome = importPSVContents(url: URL(fileURLWithPath: item.path),
+                                                sourceName: item.name,
+                                                fileExtension: item.ext,
+                                                replaceGameID: item.id,
+                                                removePackage: true)
+                if let error = outcome.error {
+                    errors.append(error)
+                }
+            }
+            let message = errors.isEmpty ? nil : String.errorMessage(from: errors)
+            DispatchQueue.main.async {
+                UIView.hideLoading()
+                if let message {
+                    UIView.makeToast(message: message)
+                }
+                NotificationCenter.default.post(name: R.NotificationName.PlatformSelectionChange, object: nil)
+            }
+        }
+    }
+    
+    private static func importPSVContents(url: URL,
+                                          sourceName: String,
+                                          fileExtension: String,
+                                          replaceGameID: String?,
+                                          removePackage: Bool) -> (id: String?, name: String?, error: ImportError?) {
+#if !SIMULATOR
+        var zrif: String? = nil
+        if url.pathExtension.lowercased() == "pkg", !PSVEmulatorBridge.packageHasLicense(at: url) {
+            switch askPSVLicense(sourceName: sourceName) {
+            case .cancelled:
+                if replaceGameID != nil { revertPSVPlaceholder(replaceGameID) }
+                return (nil, nil, nil)
+            case .failed(let message):
+                if replaceGameID != nil { revertPSVPlaceholder(replaceGameID) }
+                return (nil, nil, .badFile(fileName: message))
+            case .zrif(let key):
+                zrif = key
+                showImportLoading()
+            case .installed:
+                showImportLoading()
+            }
+        }
+        var installed = installPSVFile(at: url, zrif: zrif)
+        if case .failure(let error) = installed, zrif == nil, psvNeedsLicense(error.localizedDescription) {
+            switch askPSVLicense(sourceName: sourceName) {
+            case .cancelled:
+                if replaceGameID != nil { revertPSVPlaceholder(replaceGameID) }
+                return (nil, nil, nil)
+            case .failed(let message):
+                if replaceGameID != nil { revertPSVPlaceholder(replaceGameID) }
+                return (nil, nil, .badFile(fileName: message))
+            case .zrif(let key):
+                showImportLoading()
+                installed = installPSVFile(at: url, zrif: key)
+            case .installed:
+                showImportLoading()
+                installed = installPSVFile(at: url, zrif: nil)
+            }
+        }
+        switch installed {
+        case .failure(let error):
+            if replaceGameID != nil { revertPSVPlaceholder(replaceGameID) }
+            return (nil, nil, .badFile(fileName: error.localizedDescription))
+        case .success(let apps):
+            let playable = apps.filter { !$0.titleID.isEmpty }
+            guard !playable.isEmpty else {
+                // A patch or add-on installs into ux0 and does not create a library game.
+                if let supplement = psvSupplementKind(at: url) {
+                    discardPSVPlaceholder(replaceGameID)
+                    if removePackage {
+                        try? FileManager.safeRemoveItem(at: url)
+                    }
+                    let message = supplement == .update
+                        ? R.string.localizable.psvUpdateInstallSuccess()
+                        : R.string.localizable.psvdlcInstallSuccess()
+                    let toastID = supplement == .update ? "psvUpdateInstallSuccess" : "psvDLCInstallSuccess"
+                    DispatchQueue.main.async {
+                        UIView.makeToast(message: message, identifier: toastID)
+                    }
+                    return (nil, nil, nil)
+                }
+                if replaceGameID != nil { revertPSVPlaceholder(replaceGameID) }
+                return (nil, nil, .badFile(fileName: sourceName))
+            }
+            let stored = storePSVApps(playable,
+                                      sourceName: sourceName,
+                                      fileExtension: fileExtension,
+                                      replaceGameID: replaceGameID)
+            let alreadyInstalled: Bool
+            if case .fileExist = stored.error {
+                alreadyInstalled = true
+            } else {
+                alreadyInstalled = false
+            }
+            if removePackage, stored.error == nil || alreadyInstalled {
+                try? FileManager.safeRemoveItem(at: url)
+            }
+            return stored
+        }
+#else
+        return (nil, nil, ImportError.noPermission(fileUrl: url))
+#endif
+    }
+    
+    /// Update (`gp` / content type 0x15) or DLC (content type 0x16 / addcont). Nil when this file is a game.
+    private enum PSVSupplement {
+        case update
+        case dlc
+    }
+
+    private static func psvSupplementKind(at url: URL) -> PSVSupplement? {
+        switch url.pathExtension.lowercased() {
+        case "pkg":
+            return psvPkgSupplementKind(at: url)
+        case "zip", "vpk", "vci":
+            return psvArchiveSupplementKind(at: url)
+        default:
+            return nil
+        }
+    }
+
+    /// PKG info table is big-endian. Content type 0x16 is DLC; 0x15 with CATEGORY `gp` is an update.
+    private static func psvPkgSupplementKind(at url: URL) -> PSVSupplement? {
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
+        defer { try? handle.close() }
+        func bigEndian32(_ data: Data, _ offset: Int) -> UInt32? {
+            guard offset >= 0, data.count >= offset + 4 else { return nil }
+            return data.subdata(in: offset..<(offset + 4)).withUnsafeBytes { UInt32(bigEndian: $0.load(as: UInt32.self)) }
+        }
+        guard let header = try? handle.read(upToCount: 16),
+              bigEndian32(header, 0) == 0x7F504B47,
+              let infoOffset = bigEndian32(header, 8),
+              let infoCount = bigEndian32(header, 12) else { return nil }
+        var cursor = Int(infoOffset)
+        var contentType: UInt32 = 0
+        var sfoOffset = 0
+        var sfoSize = 0
+        for _ in 0..<min(Int(infoCount), 64) {
+            try? handle.seek(toOffset: UInt64(cursor))
+            guard let block = try? handle.read(upToCount: 16),
+                  let type = bigEndian32(block, 0),
+                  let size = bigEndian32(block, 4) else { break }
+            if type == 2, let value = bigEndian32(block, 8) {
+                contentType = value
+            } else if type == 14, let offset = bigEndian32(block, 8), let length = bigEndian32(block, 12) {
+                sfoOffset = Int(offset)
+                sfoSize = Int(length)
+            }
+            cursor += 8 + Int(size)
+        }
+        if contentType == 0x16 {
+            return .dlc
+        }
+        guard contentType == 0x15, sfoSize > 0, sfoSize < 1_048_576 else { return nil }
+        try? handle.seek(toOffset: UInt64(sfoOffset))
+        guard let sfo = try? handle.read(upToCount: sfoSize), psvSfoCategory(sfo)?.hasPrefix("gp") == true else { return nil }
+        return .update
+    }
+
+    /// Archive entry names are not compressed. `addcont` is DLC; a `gp` param.sfo is an update.
+    private static func psvArchiveSupplementKind(at url: URL) -> PSVSupplement? {
+        guard let archive = ZIPFoundation.Archive(url: url, accessMode: .read) else { return nil }
+        var sawAddcont = false
+        var paramSFO: ZIPFoundation.Entry?
+        for entry in archive {
+            let path = entry.path.lowercased()
+            if path.contains("addcont/") {
+                sawAddcont = true
+            }
+            if path.hasSuffix("param.sfo"), entry.uncompressedSize < 1_048_576 {
+                paramSFO = entry
+            }
+        }
+        if sawAddcont {
+            return .dlc
+        }
+        guard let paramSFO else { return nil }
+        var data = Data()
+        do {
+            _ = try archive.extract(paramSFO) { data.append($0) }
+        } catch {
+            return nil
+        }
+        return psvSfoCategory(data)?.hasPrefix("gp") == true ? .update : nil
+    }
+
+    /// CATEGORY from a param.sfo buffer, or nil when the buffer is not an SFO.
+    private static func psvSfoCategory(_ data: Data) -> String? {
+        guard data.count >= 20 else { return nil }
+        func le32(_ offset: Int) -> UInt32? {
+            guard data.count >= offset + 4 else { return nil }
+            return data.subdata(in: offset..<(offset + 4)).withUnsafeBytes { UInt32(littleEndian: $0.load(as: UInt32.self)) }
+        }
+        func le16(_ offset: Int) -> UInt16? {
+            guard data.count >= offset + 2 else { return nil }
+            return data.subdata(in: offset..<(offset + 2)).withUnsafeBytes { UInt16(littleEndian: $0.load(as: UInt16.self)) }
+        }
+        guard le32(0) == 0x46535000,
+              let keyTable = le32(8).map(Int.init),
+              let dataTable = le32(12).map(Int.init),
+              let count = le32(16).map(Int.init) else { return nil }
+        let index = 20
+        for entry in 0..<count {
+            let base = index + entry * 16
+            guard let keyOffset = le16(base).map(Int.init),
+                  let length = le32(base + 4).map(Int.init),
+                  let valueOffset = le32(base + 12).map(Int.init) else { return nil }
+            let keyStart = keyTable + keyOffset
+            guard keyStart < data.count else { return nil }
+            let keyEnd = data[keyStart...].firstIndex(of: 0) ?? data.endIndex
+            let key = String(data: data[keyStart..<keyEnd], encoding: .utf8)
+            guard key == "CATEGORY" else { continue }
+            let valueStart = dataTable + valueOffset
+            let valueEnd = min(valueStart + length, data.count)
+            guard valueStart < valueEnd else { return nil }
+            let raw = String(data: data[valueStart..<valueEnd], encoding: .utf8) ?? ""
+            return raw.trimmingCharacters(in: CharacterSet(charactersIn: "\0").union(.whitespacesAndNewlines))
+        }
+        return nil
+    }
+
+    /// The imported file was only a patch or add-on, so the placeholder row is not a game.
+    private static func discardPSVPlaceholder(_ gameID: String?) {
+        guard let gameID, let game = Database.realm.object(ofType: Game.self, forPrimaryKey: gameID) else { return }
+        Game.change { _ in
+            game.isDeleted = true
+        }
+    }
+
+    private static func revertPSVPlaceholder(_ gameID: String?) {
+        guard let gameID, let game = Database.realm.object(ofType: Game.self, forPrimaryKey: gameID) else { return }
+        Game.change { _ in
+            game.gameType = .unknown
+        }
+    }
+    
+    private static func storePSVApps(_ apps: [PSVInstalledApp],
+                                     sourceName: String,
+                                     fileExtension: String,
+                                     replaceGameID: String?) -> (id: String?, name: String?, error: ImportError?) {
+        let realm = Database.realm
+        var firstID: String?
+        var firstName: String?
+        var duplicate: ImportError?
+        for (index, app) in apps.enumerated() {
+            let usePlaceholder = index == 0 ? replaceGameID : nil
+            if let existing = realm.object(ofType: Game.self, forPrimaryKey: app.titleID), existing.id != usePlaceholder {
+                let icon = psvCover(objectID: existing.id, iconPath: app.iconPath)
+                if existing.isDeleted {
+                    do {
+                        try realm.write {
+                            existing.isDeleted = false
+                            existing.extras = psvExtras(existing: existing.extras, titleID: app.titleID)
+                            if let icon { existing.icon = icon }
+                        }
+                        if firstID == nil {
+                            firstID = existing.id
+                            firstName = existing.displayName
+                        }
+                    } catch {
+                        return (nil, nil, .writeDatabase(fileName: sourceName))
+                    }
+                } else if firstID == nil {
+                    duplicate = .fileExist(fileName: existing.displayName)
+                }
+                if let usePlaceholder, let placeholder = realm.object(ofType: Game.self, forPrimaryKey: usePlaceholder), placeholder.id != existing.id {
+                    try? realm.write {
+                        placeholder.isDeleted = true
+                        placeholder.gameType = .psv
+                        placeholder.extras = psvExtras(existing: placeholder.extras, titleID: app.titleID)
+                    }
+                }
+                continue
+            }
+            let title = app.title.trimmingCharacters(in: .whitespacesAndNewlines)
+            let name = title.isEmpty ? sourceName : title
+            let icon = psvCover(objectID: usePlaceholder ?? app.titleID, iconPath: app.iconPath)
+            if let usePlaceholder, let placeholder = realm.object(ofType: Game.self, forPrimaryKey: usePlaceholder) {
+                do {
+                    try realm.write {
+                        placeholder.name = name
+                        placeholder.fileExtension = fileExtension
+                        placeholder.gameType = .psv
+                        placeholder.extras = psvExtras(existing: placeholder.extras, titleID: app.titleID)
+                        if let icon { placeholder.icon = icon }
+                    }
+                } catch {
+                    return (nil, nil, .writeDatabase(fileName: sourceName))
+                }
+                if firstID == nil {
+                    firstID = placeholder.id
+                    firstName = placeholder.displayName
+                }
+                continue
+            }
+            guard tryBeginProcessing(app.titleID) else {
+                if firstID == nil { duplicate = .fileExist(fileName: sourceName) }
+                continue
+            }
+            let game = Game()
+            game.id = app.titleID
+            game.importDate = Date()
+            game.name = name
+            game.fileExtension = fileExtension
+            game.gameType = .psv
+            game.extras = psvExtras(existing: nil, titleID: app.titleID)
+            game.icon = psvCover(objectID: app.titleID, iconPath: app.iconPath)
+            do {
+                try realm.write { realm.add(game) }
+            } catch {
+                return (nil, nil, .writeDatabase(fileName: sourceName))
+            }
+            OnlineCoverManager.shared.addCoverMatch(OnlineCoverManager.CoverMatch(game: game))
+            if firstID == nil {
+                firstID = game.id
+                firstName = game.displayName
+            }
+        }
+        if firstID == nil {
+            return (nil, nil, duplicate ?? .badFile(fileName: sourceName))
+        }
+        return (firstID, firstName, nil)
+    }
+    
+    private static func psvExtras(existing: Data?, titleID: String) -> Data? {
+        if let existing, let data = Game.updateExtra(extras: existing, key: ExtraKey.psvTitleID.rawValue, value: titleID) {
+            return data
+        }
+        return [ExtraKey.psvTitleID.rawValue: titleID].jsonData()
+    }
+    
+    private static func psvCover(objectID: String, iconPath: String?) -> CreamAsset? {
+        guard let iconPath,
+              let data = try? Data(contentsOf: URL(fileURLWithPath: iconPath)),
+              let image = UIImage(data: data),
+              let jpeg = image.jpegData(compressionQuality: 0.7) else { return nil }
+        return CreamAsset.create(objectID: objectID, propName: "gameCover", data: jpeg)
+    }
+#endif
 }
 
 struct MultiFileRom {

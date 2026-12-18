@@ -11,6 +11,8 @@ import RealmSwift
 
 class RetroAchievementsProfileView: BaseView {
     class DetailView: BaseView {
+        var didLayoutChange: (() -> Bool)? = nil
+        
         private static let avatarSize = 80.0
         
         class UnlockedView: BaseView {
@@ -253,15 +255,19 @@ class RetroAchievementsProfileView: BaseView {
             }
             
             addSubviews([enableGlobalCardView, enableGlobalHardcoreCardView, unlockedView])
-            updateViewsConstraits()
         }
         
         @MainActor required init?(coder: NSCoder) {
             fatalError("init(coder:) has not been implemented")
         }
         
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            updateViewsConstraits()
+        }
+        
         func updateViewsConstraits() {
-            if UIDevice.isLandscape {
+            if didLayoutChange?() ?? false {
                 enableGlobalCardView.snp.remakeConstraints { make in
                     make.height.equalTo(R.Size.CardHeight)
                     make.leading.equalToSuperview()
@@ -321,11 +327,21 @@ class RetroAchievementsProfileView: BaseView {
         view.didTapLogout = { [weak self] in
             self?.logoutSuccess?()
         }
+        view.didLayoutChange = { [weak self] in
+            guard let self else { return false }
+            return self.preferredLandscapeStyle
+        }
         return view
     }()
     
     private lazy var listPageView: ASListPageView = {
-        return ASListPageView(getListPage())
+        let view = ASListPageView(getListPage())
+        view.didActionOccurred = { [weak self] action in
+            // Section 1 is the sound-effects row between the header and the scores.
+            guard action.normalItemValue?.indexPath.section == 1 else { return }
+            self?.showAchievementSoundsSheet()
+        }
+        return view
     }()
     
     private lazy var bottomLinkView: UIView = {
@@ -377,12 +393,24 @@ class RetroAchievementsProfileView: BaseView {
     private var retroProfile = AchievementsProfile()
     
     private var detailViewHeight: CGFloat {
-        UIDevice.isLandscape ? 327 : 496.7
+        print(">>>>>>>preferredLandscapeStyle:\(preferredLandscapeStyle ? "横屏" : "竖屏")")
+        return preferredLandscapeStyle ? 327 : 496.7
     }
     
     var logoutSuccess: (()->Void)? = nil
     
     private var showAsSheet: Bool
+
+    /// Set while the pack sheet is closing so the file picker can open without the parent sheet coming back.
+    private var isImportingAchievementSound = false
+
+    private var preferredLandscapeStyle: Bool {
+        if showAsSheet {
+            return preferredLayoutStyle == .landscape
+        } else {
+            return UIDevice.isTV || width > 600
+        }
+    }
     
     init(username: String, showAsSheet: Bool) {
         self.username = username
@@ -402,23 +430,6 @@ class RetroAchievementsProfileView: BaseView {
         fatalError("init(coder:) has not been implemented")
     }
     
-    private func createLayout() -> UICollectionViewLayout {
-        let layout = UICollectionViewCompositionalLayout { sectionIndex, env in
-            //item布局
-            let item = NSCollectionLayoutItem(layoutSize: NSCollectionLayoutSize(widthDimension: .fractionalWidth(1),
-                                                                                 heightDimension: .fractionalHeight(1)))
-            //group布局
-            let group = NSCollectionLayoutGroup.horizontal(layoutSize: NSCollectionLayoutSize(widthDimension: .fractionalWidth(1), heightDimension: .absolute(755)), subitems: [item])
-            group.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0)
-            //section布局
-            let section = NSCollectionLayoutSection(group: group)
-            section.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0)
-            
-            return section
-        }
-        return layout
-    }
-    
     private func getListPage() -> ASListPage {
         var sections = [ASListPage.Section]()
         //section 0 detail view
@@ -426,7 +437,13 @@ class RetroAchievementsProfileView: BaseView {
                               decoration: .init(enable: false),
                               itemLayout: .fixedHeight(detailViewHeight)))
         
-        //section 1 scores
+        // Sound choices sit between the profile header and the score rows.
+        sections.append(.init(cells: [
+            .iconTitleChevronCell(icon: .symbol(.speakerWave2),
+                                 title: R.string.localizable.soundEffects())
+        ]))
+        
+        // Scores.
         var cells = [ASListPage.Cell]()
         let hardCore: [ASListPage.Cell.Style] = [
             .icon(.symbolImage(R.image.hardcore_iconSymbols())),
@@ -465,7 +482,7 @@ class RetroAchievementsProfileView: BaseView {
         cells.append(.normal(rank, enablePressEffect: false))
         sections.append(.init(cells: cells))
         
-        //section 2
+        // Profile link.
         sections.append(.init(cells: [.custom(bottomLinkView)],
                               decoration: .init(enable: false),
                               itemLayout: .fixedHeight(R.Size.IconSizeExtraSmall.height)))
@@ -473,7 +490,7 @@ class RetroAchievementsProfileView: BaseView {
         return ASListPage(sections: sections,
                           backgroundColor: .clear,
                           listInsets: .insets(top: R.Size.NavigationHeight - R.Size.ContentSpaceSmall,
-                                              bottom: R.Size.ContentInsetBottom + (!showAsSheet ? R.Size.HomeTabBarSize.height + R.Size.ContentSpaceMedium : 0)))
+                                              bottom: R.Size.ContentInsetBottom(window: hostingWindow) + (!showAsSheet ? R.Size.HomeTabBarSize.height + R.Size.ContentSpaceMedium : 0)))
     }
     
     private func updateDatas() {
@@ -535,10 +552,106 @@ class RetroAchievementsProfileView: BaseView {
                                    totalHardcorePoints: totalHardcorePoints,
                                    totalRanked: rank)
     }
+    
+    private func showAchievementSoundsSheet() {
+        let cues: [AchievementSoundEffects.Cue] = [.info, .unlock, .submit]
+        let cells = cues.map { cue in
+            ASListPage.Cell.iconTitleDetailChevronCell(title: cue.title,
+                                                      detail: cue.detail,
+                                                      chevronTitle: AchievementSoundEffects.shared.displayName(for: cue))
+        }
+        ChevronSheetView.show(icon: .symbol(.speakerWave2),
+                              title: R.string.localizable.soundEffects(),
+                              cellOptions: cells,
+                              groupTogether: true) { [weak self] index in
+            guard let self, let index, cues.indices.contains(index) else { return }
+            self.showAchievementSoundPackSheet(cue: cues[index])
+        }
+    }
+    
+    private func achievementSoundPackPage(cue: AchievementSoundEffects.Cue) -> ASListPage {
+        let builtIn = AchievementSoundEffects.shared.builtInSounds(for: cue)
+        let custom = AchievementSoundEffects.shared.customSounds(for: cue)
+        let selectedName = AchievementSoundEffects.shared.selectedPackName(for: cue)
+        func radioCell(for sound: AchievementSoundEffects.Sound) -> ASListPage.Cell {
+            .iconTitleDetailRadioCell(title: sound.name,
+                                      detail: sound.detail,
+                                      isSelected: selectedName == sound.name)
+        }
+        var builtInCells = [ASListPage.Cell]()
+        builtInCells.append(.iconTitleDetailRadioCell(title: R.string.localizable.off(),
+                                                      isSelected: selectedName == nil))
+        builtInCells.append(contentsOf: builtIn.map { radioCell(for: $0) })
+        var sections = [ASListPage.Section(cells: builtInCells)]
+        if !custom.isEmpty {
+            sections.append(.init(cells: custom.map { radioCell(for: $0) }))
+        }
+        return ASListPage(navigation: .defaultNavigation(title: cue.title,
+                                                         titleIcon: .symbol(.speakerWave2)),
+                          sections: sections,
+                          bottom: .large(title: R.string.localizable.addSoundEffect(),
+                                         titleColor: R.Color.LabelPrimary.forceStyle(.dark),
+                                         titleAlignment: .center,
+                                         background: R.Color.Main),
+                          backgroundColor: .clear)
+    }
+    
+    private func showAchievementSoundPackSheet(cue: AchievementSoundEffects.Cue) {
+        ASSheetView.show(.init(style: .listPage(achievementSoundPackPage(cue: cue))), action: { [weak self] action, updation in
+            guard let self else { return .dismiss() }
+            if action.isTapBackground || action.listPageValue?.navigationValue?.isTapClose == true {
+                return .dismiss()
+            }
+            if action.listPageValue?.isBottom == true {
+                self.isImportingAchievementSound = true
+                return .dismiss { [weak self] in
+                    self?.presentAchievementSoundImporter(cue: cue)
+                }
+            }
+            guard let indexPath = action.listPageValue?.normalItemValue?.indexPath else {
+                return .none
+            }
+            let builtIn = AchievementSoundEffects.shared.builtInSounds(for: cue)
+            let custom = AchievementSoundEffects.shared.customSounds(for: cue)
+            if indexPath.section == 0 {
+                if indexPath.row == 0 {
+                    AchievementSoundEffects.shared.select(packName: nil, cue: cue)
+                } else if builtIn.indices.contains(indexPath.row - 1) {
+                    let name = builtIn[indexPath.row - 1].name
+                    AchievementSoundEffects.shared.select(packName: name, cue: cue)
+                    AchievementSoundEffects.shared.play(cue, packName: name)
+                }
+            } else if indexPath.section == 1, custom.indices.contains(indexPath.row) {
+                let name = custom[indexPath.row].name
+                AchievementSoundEffects.shared.select(packName: name, cue: cue)
+                AchievementSoundEffects.shared.play(cue, packName: name)
+            }
+            updation?(.listPage(self.achievementSoundPackPage(cue: cue)))
+            return .none
+        }, dismiss: { [weak self] in
+            guard let self else { return }
+            if self.isImportingAchievementSound {
+                self.isImportingAchievementSound = false
+                return
+            }
+            self.showAchievementSoundsSheet()
+        })
+    }
+
+    private func presentAchievementSoundImporter(cue: AchievementSoundEffects.Cue) {
+        FilesImporter.shared.presentImportController(supportedTypes: AchievementSoundEffects.importTypes,
+                                                     allowsMultipleSelection: true,
+                                                     manualHandle: { [weak self] urls in
+            AchievementSoundEffects.shared.importFiles(urls, cue: cue)
+            self?.showAchievementSoundPackSheet(cue: cue)
+        }, cancelHandle: { [weak self] in
+            self?.showAchievementSoundPackSheet(cue: cue)
+        }, in: hostingWindowScene)
+    }
 }
 
 extension RetroAchievementsProfileView: ViewTransition {
-    func viewWillTransition() {
+    func viewDidTransition() {
         detailView.updateViewsConstraits()
         listPageView.updateSectionData(.init(cells: [.custom(detailView)],
                                              decoration: .init(enable: false),

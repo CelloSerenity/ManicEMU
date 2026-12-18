@@ -61,7 +61,7 @@ extension UIView {
     /// - Parameters:
     ///   - useContainerEffect: 是否使用容器效果（UIGlassContainerEffect），默认为 false 使用普通玻璃效果（UIGlassEffect）
     /// - Note: 此方法仅在 iOS 26.0 及以上版本可用
-    @available(iOS 26.0, *)
+    @available(iOS 26.0, tvOS 26.0, *)
     func makeGlass(useContainerEffect: Bool = false, tintColor: UIColor = R.Color.BackgroundSecondary) {
         // 移除已存在的 Liquid Glass 视图
         subviews.filter { $0 is UIVisualEffectView && $0.accessibilityIdentifier == "LiquidGlassEffectView" }.forEach {
@@ -118,7 +118,7 @@ extension UIView {
             toast.onViewDidDisappear { _ in
                 hideCompletion?()
             }
-            let maxWidth = R.Size.WindowWidth - 2*R.Size.ContentSpaceLarge
+            let maxWidth = (AppContext.appWindow?.size ?? R.Size.ApplicationWindowSize).width - 2*R.Size.ContentSpaceLarge
             let insets = UIEdgeInsets(horizontal: R.Size.ContentSpaceHuge*2, vertical: 14*2)
             toast.config.cardEdgeInsets = insets
             let font = R.Font.Headline(emphasis: true)
@@ -192,21 +192,11 @@ extension UIView {
         LoadingToastRepeater = task
     }
     
-    static func hideLoadingToast(forceHide: Bool = false) {
-        func hideAction() {
-            UIView.hideToast(identifier: LoadingToastIdentifier)
-            LoadingToastRepeater?.cancel()
-            TaskCenter.default.resume(byTag: LoadingToastIdentifier)
-            LoadingToastRepeater = nil
-        }
-        if forceHide {
-            hideAction()
-        } else {
-            //判断一下还有没有下载中的任务
-            if !DownloadManager.shared.hasDownloadTask && !SyncManager.shared.hasDownloadTask {
-                hideAction()
-            }
-        }
+    static func hideLoadingToast() {
+        UIView.hideToast(identifier: LoadingToastIdentifier)
+        LoadingToastRepeater?.cancel()
+        TaskCenter.default.resume(byTag: LoadingToastIdentifier)
+        LoadingToastRepeater = nil
     }
     
     private static let LoadingIdentifier = "LoadingIdentifier"
@@ -287,7 +277,9 @@ extension UIView {
                           detail: String,
                           detailAlignment: NSTextAlignment = .center,
                           cancelTitle: String = R.string.localizable.cancelTitle(),
+                          cancelTitleColor: UIColor = R.Color.LabelSecondary,
                           confirmTitle: String? = nil,
+                          confirmTitleColor: UIColor = R.Color.Main,
                           confirmAutoHide: Bool = true,
                           enableForceHide: Bool = true,
                           cancelAction: (()->Void)? = nil,
@@ -301,7 +293,9 @@ extension UIView {
                                          detail: detail,
                                          detailAlignment: detailAlignment,
                                          buttonTitle: cancelTitle,
-                                         destructiveButtonTitle: confirmTitle),
+                                         buttonTitleColor: cancelTitleColor,
+                                         destructiveButtonTitle: confirmTitle,
+                                         destructiveButtonTitleColor: confirmTitleColor),
                             enableGrabber: enableForceHide,
                             enableTapBackgroundDismiss: enableForceHide)
         let enableMultiInstance = identifier == nil
@@ -376,7 +370,7 @@ extension UIView {
     
     func asImage() -> UIImage {
         let format = UIGraphicsImageRendererFormat.default()
-        format.scale = UIScreen.main.scale
+        format.scale = traitCollection.displayScale
         format.opaque = isOpaque
         
         let renderer = UIGraphicsImageRenderer(size: bounds.size, format: format)
@@ -387,5 +381,50 @@ extension UIView {
     
     var windowSafeArea: UIEdgeInsets {
         window?.safeAreaInsets ?? .zero
+    }
+    
+    var hostingWindow: UIWindow? {
+        window
+    }
+    
+    var hostingWindowScene: UIWindowScene? {
+        hostingWindow?.windowScene
+    }
+    
+    enum LayoutStyle {
+        case landscape
+        case portrait
+    }
+    
+    var preferredLayoutStyle: LayoutStyle {
+        let w = hostingWindow ?? ApplicationSceneDelegate.applicationWindow
+        if let w, w.size != .zero {
+            if w.size.IsRelativelyWideRectangle {
+                return .landscape
+            } else {
+                return .portrait
+            }
+        } else {
+            return UIDevice.isLandscape ? .landscape : .portrait
+        }
+    }
+    
+    var isWindowHasEnoughSpaceforIpadMultiColumnLayout: Bool {
+        if UIDevice.isPhoneDuoInnerFullScreen {
+            return true
+        }
+        guard UIDevice.isPad || UIDevice.isTV else { return false }
+        if let w = hostingWindow {
+            return w.width > 600
+        }
+        return false
+    }
+    
+    func removeTapGestureRecognizers() {
+        gestureRecognizers?.filter({ $0 is UITapGestureRecognizer }).forEach(removeGestureRecognizer)
+    }
+    
+    func removeLongPressGestureRecognizers() {
+        gestureRecognizers?.filter({ $0 is UILongPressGestureRecognizer }).forEach(removeGestureRecognizer)
     }
 }

@@ -10,7 +10,9 @@ class ArticBaseCollectionCell: UICollectionViewCell {
     
     private lazy var descTextView: UITextView = {
         let tv = UITextView()
+        #if !os(tvOS)
         tv.isEditable = false
+        #endif
         tv.isScrollEnabled = false
         tv.isUserInteractionEnabled = true
         tv.backgroundColor = .clear
@@ -79,6 +81,11 @@ class ArticBaseCollectionCell: UICollectionViewCell {
                 self.button.isUserInteractionEnabled = false
                 UIView.makeToast(message: R.string.localizable.badIpAddress())
             }
+        }
+        textField.isFocusable = true
+        textField.onFocusConfirm = { [weak self] in
+            self?.ipAddressTitleTextField.becomeFirstResponder()
+            return true
         }
         return textField
     }()
@@ -161,7 +168,7 @@ class ArticBaseCollectionCell: UICollectionViewCell {
                             game.importDate = Date()
                             game.defaultCore = 1
                             try? realm.write { realm.add(game) }
-                            game.handleTapAction(forceQuick: true)
+                            game.handleTapAction(forceQuick: true, in: self.hostingWindowScene)
                         }
                     })
                 })

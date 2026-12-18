@@ -15,6 +15,7 @@
 
 import Foundation
 import CommonCrypto
+import Fuse
 
 extension String {
     var a: String { return self + "a" }
@@ -100,7 +101,8 @@ extension String {
         
         // Extract scheme (Group 2)
         let schemeRange = Range(match.range(at: 2), in: trimmedInput)
-        let scheme = schemeRange.flatMap { String(trimmedInput[$0]) }
+        // Schemes are case-insensitive. Callers compare against lowercase "http" for the default port.
+        let scheme = schemeRange.flatMap { String(trimmedInput[$0]).lowercased() }
         
         // Extract host (Group 3 contains square brackets, the actual host is in Group 4 or 5)
         var host: String?
@@ -129,6 +131,8 @@ extension String {
         // Extract port (Group 6)
         let portString = Range(match.range(at: 6), in: trimmedInput).flatMap { String(trimmedInput[$0]) }
         let port = portString.flatMap { Int($0) }.flatMap { (1...65535).contains($0) ? $0 : nil }
+        // Dropping an out-of-range port would silently connect on the default port.
+        guard portString == nil || port != nil else { return nil }
         
         // Extract path (Group 7)
         let path = Range(match.range(at: 7), in: trimmedInput).flatMap {
@@ -366,6 +370,30 @@ extension String {
     var parsedVersionNumber: UInt64 {
         let digits = self.replacingOccurrences(ofPattern: "\\D", withTemplate: "")
         return UInt64(digits) ?? 0
+    }
+    
+    ///`score` between `0.0` (exact match) and `1` (not a match)
+    func getSimilarityScore(in aString: String) -> Double {
+        let fuse = Fuse()
+        let pattern = fuse.createPattern(from: self)
+        if let result = fuse.search(pattern, in: aString) {
+            Log.debug("[SimilarityScore] Compare: \(self) With: \(aString) Score: \(result.score)")
+            return result.score
+        }
+        return 1
+    }
+    
+    /// Title score when this string clears the dedicated Motto match. Cover search uses it to rank that artwork with Libretro hits.
+    var mottoQuestforAdventureMatchScore: Double? {
+        guard let score = CoverNameMatch.candidates(query: self, fileNames: [MottoQuestforAdventure.metadata.fullName]).first?.score,
+              score > 85 else {
+            return nil
+        }
+        return score
+    }
+    
+    var isMottoQuestforAdventureName: Bool {
+        mottoQuestforAdventureMatchScore != nil
     }
 }
 

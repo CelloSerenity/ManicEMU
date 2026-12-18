@@ -11,12 +11,62 @@ import Tiercel
 typealias FileBrowserPage = (page: any Hashable, items: [CloudItem])
 
 class FileBrowserView: BaseView {
+    /// Optional download result. Nil keeps the original import path.
+    final class DownloadSession {
+        let allowsMultipleSelection: Bool
+        let allowedExtensions: Set<String>
+        let directory: String
+        let completion: ([URL]) -> Void
+        let cancel: () -> Void
+        
+        init(allowsMultipleSelection: Bool,
+             allowedExtensions: [String],
+             directory: String,
+             completion: @escaping ([URL]) -> Void,
+             cancel: @escaping () -> Void) {
+            self.allowsMultipleSelection = allowsMultipleSelection
+            self.allowedExtensions = Set(allowedExtensions.map { $0.lowercased() })
+            self.directory = directory
+            self.completion = completion
+            self.cancel = cancel
+        }
+        
+        func allows(_ item: CloudItem) -> Bool {
+            if item.isDirectory { return true }
+            if allowedExtensions.isEmpty { return true }
+            let ext = URL(fileURLWithPath: item.name).pathExtension.lowercased()
+            return allowedExtensions.contains(ext)
+        }
+    }
+    
+    /// One file already stored in iCloud, addressed by its Documents-relative path.
+    struct ReadOnlyFile {
+        var relativePath: String
+        var size: Int64
+        var modifiedAt: Date?
+    }
+    
+    /// In-memory listing passed to the read-only browser. Distinct from `[ReadOnlyFile]`
+    /// so the parameter list cannot be mistaken for another array.
+    private struct ReadOnlyListing {
+        var files: [ReadOnlyFile]
+    }
+    
     enum BrowserType {
         case cloudDrive
         case local
+        /// Files supplied up front and walked by path. No downloads and no edits.
+        case readOnly
     }
     
     private let browserType: BrowserType
+    private let allowsEditing: Bool
+    private let readOnlyFiles: [ReadOnlyFile]
+    private let downloadSession: DownloadSession?
+    private var sessionDidFinish = false
+    private var pendingImportedURLs: [URL]?
+    /// Keeps a custom import session alive until the sheet dismiss callback runs.
+    private static var sessionBrowser: FileBrowserView?
     //cloud drive
     private var provider: CloudServiceProvider? = nil
     
@@ -107,15 +157,26 @@ class FileBrowserView: BaseView {
     }
     
     required init?(parameters: Any...) {
+        let session = parameters.compactMap({ $0 as? DownloadSession }).first
+        let listing = parameters.compactMap({ $0 as? ReadOnlyListing }).first
         if let provider = parameters.compactMap({ $0 as? CloudServiceProvider }).first {
             self.browserType = .cloudDrive
             self.provider = provider
+            self.allowsEditing = true
+            self.readOnlyFiles = []
         } else if let baseUrl = parameters.compactMap({ $0 as? URL }).first {
             self.browserType = .local
             self.baseUrl = baseUrl
+            self.allowsEditing = true
+            self.readOnlyFiles = []
+        } else if let listing {
+            self.browserType = .readOnly
+            self.allowsEditing = false
+            self.readOnlyFiles = listing.files
         } else {
             return nil
         }
+        self.downloadSession = session
         super.init(frame: .zero)
         
         self.rootNavigationTitle = parameters.compactMap({ $0 as? String }).first
@@ -124,7 +185,7 @@ class FileBrowserView: BaseView {
         case .cloudDrive:
             self.provider = parameters.compactMap({ $0 as? CloudServiceProvider }).first
             
-        case .local:
+        case .local, .readOnly:
             break
         }
         
@@ -151,6 +212,9 @@ class FileBrowserView: BaseView {
         case .local:
             guard let baseUrl else { return }
             loadFiles(url: baseUrl)
+            
+        case .readOnly:
+            loadReadOnly(directory: "")
         }
     }
     
@@ -166,7 +230,7 @@ class FileBrowserView: BaseView {
             guard let self = self else { return }
             switch result {
             case .success(let items):
-                self.pages.append((page, items))
+                self.pages.append((page, self.visibleItems(items)))
                 self.listPageView.collectionView.scrollToTop()
                 
             case .failure(let error):
@@ -186,8 +250,62 @@ class FileBrowserView: BaseView {
                                  path: $0.path,
                                  isDirectory: isDirectory)
             })
-            pages.append((url, items))
+            pages.append((url, visibleItems(items)))
         }
+    }
+    
+    /// Lists the immediate children of a Documents-relative directory. Empty is the root.
+    private func loadReadOnly(directory: String) {
+        pages.append((directory, Self.children(of: directory, files: readOnlyFiles)))
+        listPageView.collectionView.scrollToTop()
+    }
+    
+    private static func children(of directory: String, files: [ReadOnlyFile]) -> [CloudItem] {
+        let prefix = directory.isEmpty ? "" : directory + "/"
+        var folderNames = Set<String>()
+        var folderDates: [String: Date] = [:]
+        var fileItems: [CloudItem] = []
+        for file in files {
+            let remainder: Substring
+            if directory.isEmpty {
+                remainder = Substring(file.relativePath)
+            } else if file.relativePath.hasPrefix(prefix) {
+                remainder = file.relativePath.dropFirst(prefix.count)
+            } else {
+                continue
+            }
+            guard !remainder.isEmpty else { continue }
+            if let slash = remainder.firstIndex(of: "/") {
+                let name = String(remainder[..<slash])
+                folderNames.insert(name)
+                if let date = file.modifiedAt, folderDates[name].map({ date > $0 }) ?? true {
+                    folderDates[name] = date
+                }
+            } else {
+                let item = CloudItem(id: file.relativePath,
+                                     name: String(remainder),
+                                     path: file.relativePath,
+                                     isDirectory: false)
+                item.size = file.size
+                item.modificationDate = file.modifiedAt
+                fileItems.append(item)
+            }
+        }
+        let folders: [CloudItem] = folderNames.map { name in
+            let path = directory.isEmpty ? name : prefix + name
+            let item = CloudItem(id: path, name: name, path: path, isDirectory: true)
+            item.modificationDate = folderDates[name]
+            return item
+        }
+        return (folders + fileItems).sorted { lhs, rhs in
+            if lhs.isDirectory != rhs.isDirectory { return lhs.isDirectory }
+            return lhs.name.localizedStandardCompare(rhs.name) == .orderedAscending
+        }
+    }
+    
+    private func visibleItems(_ items: [CloudItem]) -> [CloudItem] {
+        guard let downloadSession else { return items }
+        return items.filter { downloadSession.allows($0) }
     }
     
     private func handleAction(_ action: ASListPage.Action) {
@@ -199,10 +317,10 @@ class FileBrowserView: BaseView {
                     hide()
                 }
             } else if let index =  navigationValue.tapToolsValue {
-                if index == 0 {
+                if index == 0 && showsBatchSelection {
                     //edit mode
                     isEditMode = true
-                } else if index == 1 {
+                } else if index == 1 || (index == 0 && !showsBatchSelection) {
                     //download manager
                     DownloadManageView.show()
                 }
@@ -221,7 +339,7 @@ class FileBrowserView: BaseView {
             case .cloudDrive:
                 downloadFiles(items: selectedPageItems)
                 
-            case .local:
+            case .local, .readOnly:
                 break
             }
             
@@ -237,17 +355,25 @@ class FileBrowserView: BaseView {
                 }
             } else {
                 let item = currentPageItems[index]
-                switch browserType {
-                case .cloudDrive:
-                    loadFiles(page: item)
-                    
-                case .local:
-                    loadFiles(url: URL(fileURLWithPath: item.path))
-                    
+                if let session = downloadSession, !session.allowsMultipleSelection, !item.isDirectory {
+                    downloadFiles(items: [item])
+                } else {
+                    switch browserType {
+                    case .cloudDrive:
+                        loadFiles(page: item)
+                        
+                    case .local:
+                        loadFiles(url: URL(fileURLWithPath: item.path))
+                        
+                    case .readOnly:
+                        guard item.isDirectory else { return }
+                        loadReadOnly(directory: item.path)
+                    }
                 }
             }
         } else if let index = action.longPressValue?.section {
-            guard !isEditMode else { return }
+            guard allowsEditing, !isEditMode else { return }
+            if downloadSession?.allowsMultipleSelection == false { return }
             let item = currentPageItems[index]
             guard !item.isDirectory else { return }
             isEditMode = true
@@ -262,7 +388,15 @@ class FileBrowserView: BaseView {
                           blankSlate: blankSlate,
                           backgroundColor: .clear,
                           pageInsets: .insets(top: R.Size.SheetGrabberTopInset),
-                          enableLongPress: true)
+                          enableLongPress: allowsEditing)
+    }
+    
+    /// Batch edit stays available unless this browser is a single-file import session.
+    private var showsBatchSelection: Bool {
+        guard allowsEditing else { return false }
+        let hasFiles = currentPageItems.contains(where: { !$0.isDirectory })
+        let allowsBatchSelection = downloadSession?.allowsMultipleSelection ?? true
+        return hasFiles && allowsBatchSelection
     }
     
     private func getNavigation() -> ASListPage.Navigation {
@@ -281,6 +415,11 @@ class FileBrowserView: BaseView {
                 if let page = currentPage?.page as? URL {
                     title = page.relativePath
                 }
+                
+            case .readOnly:
+                if let page = currentPage?.page as? String, !page.isEmpty {
+                    title = page
+                }
             }
         } else {
             icon = .symbolImage(R.image.folder_iconSymbols())
@@ -288,13 +427,24 @@ class FileBrowserView: BaseView {
             title = rootNavigationTitle ?? "/"
         }
         
+        let tools: [ASIcon]
+        if !allowsEditing {
+            tools = []
+        } else if showsBatchSelection {
+            tools = [
+                .symbolImage(R.image.selectedit_iconSymbols()),
+                .symbolImage(R.image.cloudDownload_iconSymbols(), animated: DownloadManager.shared.hasDownloadTask)
+             ]
+        } else {
+            tools = [
+                .symbolImage(R.image.cloudDownload_iconSymbols(), animated: DownloadManager.shared.hasDownloadTask)
+             ]
+        }
+        
         var navigation = ASListPage.Navigation.defaultNavigation(title: title,
                                                                  titleLineBreakMode: .byTruncatingHead,
                                                                  titleIcon: icon,
-                                                                 tools: [
-                                                                    .symbolImage(R.image.selectedit_iconSymbols()),
-                                                                    .symbolImage(R.image.cloudDownload_iconSymbols(), animated: DownloadManager.shared.hasDownloadTask)
-                                                                 ])
+                                                                 tools: tools)
         if pages.count > 1 {
             navigation.enableTitleInteractive = true
         }
@@ -325,10 +475,12 @@ class FileBrowserView: BaseView {
                                                              title: item.name,
                                                              detail: detail))
                 } else {
+                    // A single-file import session downloads the tapped file. The default list does not.
+                    let canImportOnTap = downloadSession?.allowsMultipleSelection == false
                     cells.append(.iconTitleDetailCell(icon: .image(R.image.file_browser_document()),
                                                       title: item.name,
                                                       detail: detail,
-                                                      enablePressEffect: false))
+                                                      enablePressEffect: canImportOnTap))
                 }
             }
         }
@@ -364,6 +516,30 @@ class FileBrowserView: BaseView {
     
     private func downloadFiles(items: [CloudItem]) {
         guard !items.isEmpty else { return }
+        #if os(tvOS)
+        noteImportSources(items: items)
+        #endif
+        
+        if let session = downloadSession {
+            if let provider = provider as? SMBServiceProvider {
+                UIView.makeLoading()
+                provider.download(paths: items.map({ $0.path }), directory: session.directory) { [weak self] urls, failures in
+                    UIView.hideLoading()
+                    self?.handleSessionResult(urls: urls, failures: failures)
+                }
+                return
+            }
+            if let provider = provider as? WebDavServiceProvider {
+                UIView.makeLoading()
+                provider.download(items: items, to: session.directory) { [weak self] urls, failures in
+                    UIView.hideLoading()
+                    self?.handleSessionResult(urls: urls, failures: failures)
+                }
+                return
+            }
+            UIView.makeToast(message: R.string.localizable.errorUnknown())
+            return
+        }
         
         if let provider = provider as? SMBServiceProvider {
             UIView.makeLoading()
@@ -376,7 +552,7 @@ class FileBrowserView: BaseView {
                     let errorsString = falures.reduce("") { ($0.isEmpty ? $0 : "\n") + $1 }
                     error.append(ImportError.downloadError(filenames: errorsString))
                 }
-                FilesImporter.importFiles(urls: urls, preErrors: error)
+                FilesImporter.importFiles(urls: urls, preErrors: error, in: self.hostingWindowScene)
             }
             return
         }
@@ -387,7 +563,7 @@ class FileBrowserView: BaseView {
         let group = DispatchGroup()
         for item in items {
             if DownloadManager.shared.sessionManager.succeededTasks.contains(where: { $0.fileName == item.name })  {
-                //已经下载过了报错
+                // Skip files that are already in the download cache.
                 errors.append(ImportError.downloadExist(fileName: item.name))
                 continue
             } else {
@@ -449,6 +625,20 @@ class FileBrowserView: BaseView {
                         downloadItems[item.name] = url
                     }
                     headers = request?.allHTTPHeaderFields
+                } else if let provider = provider as? RommServiceProvider {
+                    let request = provider.downloadableRequest(of: item)
+                    if let url = request?.url {
+                        downloadItems[item.name] = url
+                        if let romId = Int(item.id.split(separator: "/").first.map(String.init) ?? "") {
+                            Log.debug("[RomM] download queue file=\(item.name) romId=\(romId) serviceId=\(provider.serviceId) url=\(url.absoluteString)")
+                            RommLibrary.shared.registerDownloadedRom(fileName: item.name,
+                                                                    romId: romId,
+                                                                    serviceId: provider.serviceId)
+                        } else {
+                            Log.debug("[RomM] download queue skipped: cannot parse romId from item.id=\(item.id)")
+                        }
+                    }
+                    headers = request?.allHTTPHeaderFields
                 }
             }
         }
@@ -472,15 +662,83 @@ class FileBrowserView: BaseView {
             }
         }
     }
+    
+    /// Delivers downloaded files after the sheet closes. An empty success list stays on the page.
+    private func handleSessionResult(urls: [URL], failures: [String]) {
+        guard !sessionDidFinish else { return }
+        isSelectedAll = false
+        if !failures.isEmpty {
+            UIView.makeToast(message: R.string.localizable.importDownloadError(failures.joined(separator: "\n")))
+        }
+        guard !urls.isEmpty else { return }
+        sessionDidFinish = true
+        pendingImportedURLs = urls
+        hide()
+    }
 }
 
 extension FileBrowserView: ShowableView {
-    static func show(provider: CloudServiceProvider, navigationTitle: String? = nil) {
-        if let navigationTitle {
-            Self.show(parameters: provider, navigationTitle)
-        } else {
-            Self.show(parameters: provider)
+    func didHide() {
+        defer {
+            if FileBrowserView.sessionBrowser === self {
+                FileBrowserView.sessionBrowser = nil
+            }
         }
+        if let urls = pendingImportedURLs {
+            pendingImportedURLs = nil
+            let completion = downloadSession?.completion
+            // Let this sheet finish dismissing before the import flow presents the next UI.
+            DispatchQueue.main.async {
+                completion?(urls)
+            }
+            return
+        }
+        guard let downloadSession, !sessionDidFinish else { return }
+        sessionDidFinish = true
+        downloadSession.cancel()
+    }
+    
+    #if os(tvOS)
+    /// Local mode keeps where each ROM came from, so it can be fetched again after the system purges Caches.
+    private func noteImportSources(items: [CloudItem]) {
+        for item in items where !item.isDirectory {
+            if let provider = provider as? SMBServiceProvider, let share = provider.connectedShare {
+                TVStorage.shared.noteImportSource(fileName: item.name,
+                                                  serviceId: provider.serviceID,
+                                                  sourcePath: TVStorage.smbSourcePath(share: share, path: item.path))
+            } else if let provider = provider as? WebDavServiceProvider {
+                TVStorage.shared.noteImportSource(fileName: item.name, serviceId: provider.serviceID, sourcePath: item.path)
+            } else if let provider = provider as? RommServiceProvider, let serviceId = Int(provider.serviceId) {
+                TVStorage.shared.noteImportSource(fileName: item.name, serviceId: serviceId, sourcePath: item.path)
+            }
+        }
+    }
+    #endif
+    
+    @discardableResult
+    static func show(provider: CloudServiceProvider,
+                     navigationTitle: String? = nil,
+                     downloadSession: DownloadSession? = nil) -> FileBrowserView? {
+        let view: FileBrowserView?
+        switch (navigationTitle, downloadSession) {
+        case let (title?, session?):
+            view = Self.show(parameters: provider, title, session)
+        case let (title?, nil):
+            view = Self.show(parameters: provider, title)
+        case let (nil, session?):
+            view = Self.show(parameters: provider, session)
+        case (nil, nil):
+            view = Self.show(parameters: provider)
+        }
+        if view?.downloadSession != nil {
+            sessionBrowser = view
+        }
+        return view
+    }
+    
+    /// Browses an already-known file list by its relative paths. Editing and navigation tools stay off.
+    static func showReadOnly(files: [ReadOnlyFile], navigationTitle: String) {
+        _ = Self.show(parameters: ReadOnlyListing(files: files), navigationTitle)
     }
     
     static func show(url: URL) {

@@ -75,7 +75,7 @@ class GameCollectionViewCell: UICollectionViewCell {
         super.init(frame: frame)
         backgroundColor = .clear
         enablePressEffect = true
-        enableFocusEffects = false
+        focusEffectStyle = .roundCorner
         
         contentView.addSubview(selectedBackground)
         selectedBackground.snp.makeConstraints { make in
@@ -104,7 +104,12 @@ class GameCollectionViewCell: UICollectionViewCell {
         fatalError("init(coder:) has not been implemented")
     }
     
-    func setData(game: Game, isSelect: Bool = false, highlightString: String? = nil, coverSize: CGSize, showTitle: Bool = true, indexPath: IndexPath) {
+    func setData(game: Game,
+                 isSelect: Bool = false,
+                 highlightString: String? = nil,
+                 coverSize: CGSize,
+                 showTitle: Bool = true,
+                 indexPath: IndexPath) {
         self.indexPath = indexPath
         gameType = game.gameType
         titleLabel.isHidden = !showTitle

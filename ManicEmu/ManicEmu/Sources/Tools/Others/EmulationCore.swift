@@ -47,10 +47,20 @@ enum EmulationCore: CaseIterable {
          Dolphin,
          BeetlePCE,
          BeetleNeoPop,
+         BeetleWonderSwan,
          VICEx64sc,
          PUAE,
          gpSP,
-         MesenS
+         MesenS,
+         Symbian,
+         Ruffle,
+         BlastEm,
+         PCSX2,
+         Vita3K,
+         PokeDaisyGB,
+         PokeDaisyGBA,
+         PokeDaisyDS,
+         Bismuth
     
     var name: String {
         switch self {
@@ -132,6 +142,8 @@ enum EmulationCore: CaseIterable {
             "Beetle PCE"
         case .BeetleNeoPop:
             "Beetle NeoPop"
+        case .BeetleWonderSwan:
+            "Beetle WonderSwan"
         case .VICEx64sc:
             "VICE x64sc"
         case .PUAE:
@@ -140,6 +152,24 @@ enum EmulationCore: CaseIterable {
             "gpSP"
         case .MesenS:
             "Mesen-S"
+        case .Symbian:
+            "Symbian"
+        case .Ruffle:
+            "Ruffle"
+        case .BlastEm:
+            "BlastEm"
+        case .PCSX2:
+            "PCSX2"
+        case .Vita3K:
+            "Vita3K"
+        case .PokeDaisyGB:
+            "PokeDaisy GB"
+        case .PokeDaisyGBA:
+            "PokeDaisy GBA"
+        case .PokeDaisyDS:
+            "PokeDaisy DS"
+        case .Bismuth:
+            "Bismuth"
         }
     }
     
@@ -155,7 +185,7 @@ enum EmulationCore: CaseIterable {
         }
 #endif
         switch self {
-        case .Nestopia:
+        case .Nestopia, .Bismuth:
             return [.nes]
         case .Snes9x, .bsnes, .bsnesJG:
             return [.snes]
@@ -215,6 +245,8 @@ enum EmulationCore: CaseIterable {
             return [.pce]
         case .BeetleNeoPop:
             return [.ngp]
+        case .BeetleWonderSwan:
+            return [.wsc]
         case .VICEx64sc:
             return [.c64]
         case .PUAE:
@@ -223,11 +255,33 @@ enum EmulationCore: CaseIterable {
             return [.gba]
         case .MesenS:
             return [.snes, .gb, .gbc]
+        case .Symbian:
+            return [.symbian]
+        case .Ruffle:
+            return [.flash]
+        case .BlastEm:
+            return [.md, .mcd, ._32x, .ms, .gg, .sg1000]
+        case .PCSX2:
+            return [.ps2]
+        case .Vita3K:
+            return [.psv]
+        case .PokeDaisyGB:
+            return [.gb, .gbc]
+        case .PokeDaisyGBA:
+            return [.gba]
+        case .PokeDaisyDS:
+            return [.ds]
         }
     }
     
     var isLibretroCore: Bool {
-        if self == .Citra || self == .J2meJS || self == .JGenesis || self == .freej2me {
+        if self == .Citra ||
+            self == .J2meJS ||
+            self == .JGenesis ||
+            self == .freej2me ||
+            self == .Symbian ||
+            self == .Ruffle ||
+            self == .PCSX2 {
             return false
         }
         return true
@@ -251,6 +305,7 @@ enum EmulationCore: CaseIterable {
         guard isLibretroCore else { return false }
         switch self {
         case .Nestopia,
+                .Bismuth,
                 .Snes9x,
                 .PicoDrive,
                 .BeetleSaturn,
@@ -263,11 +318,45 @@ enum EmulationCore: CaseIterable {
                 .DOSBoxPure,
                 .BeetlePCE,
                 .BeetleNeoPop,
+                .BeetleWonderSwan,
                 .gpSP,
                 .MesenS:
             return true
         default:
             return false
+        }
+    }
+    
+    var supportJit: Bool {
+        switch self {
+        case .Citra,
+                .Azahar,
+                .PPSSPP,
+                .melonDSDS,
+                .Mupen64PlushNext,
+                .BeetlePSXHW,
+                .Flycast,
+                .DOSBoxPure,
+                .Symbian,
+                .Dolphin:
+            return true
+        default:
+            return false
+        }
+    }
+    
+    enum CoreType {
+        case libretro, web, native
+    }
+    
+    var coreType: CoreType {
+        switch self {
+        case .Citra, .PCSX2, .Vita3K:
+            return .native
+        case .JGenesis, .J2meJS, .freej2me, .Ruffle:
+            return .web
+        default:
+            return .libretro
         }
     }
 }

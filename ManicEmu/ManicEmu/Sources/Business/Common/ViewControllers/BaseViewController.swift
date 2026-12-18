@@ -13,8 +13,12 @@ class BaseViewController: UIViewController {
     fileprivate var orientationNotification: Any? = nil
     
     private var fullScreen: Bool = false
+#if os(tvOS)
+    /// Set while the windowed sheet is sliding, so layout does not overwrite the transform.
+    fileprivate var isTVSheetTransitioning = false
+#endif
     
-    /// present的时候 是否需要隐藏背景的阴影视图
+    /// Whether to hide the presenting dimming view when presented.
     var hideDimmingViewWhenPresent: Bool {
         if PlayViewController.isGaming {
             return true
@@ -34,6 +38,10 @@ class BaseViewController: UIViewController {
     }
     
     var backgroundMaskView: PageBackgroundMaskView? = nil
+    
+#if os(tvOS)
+    var enableBackgroundDecoration: Bool = true
+#endif
     
     override init(nibName nibNameOrNil: String?, bundle nibBundleOrNil: Bundle?) {
         super.init(nibName: nibNameOrNil, bundle: nibBundleOrNil)
@@ -55,6 +63,17 @@ class BaseViewController: UIViewController {
     }
     
     func initConfigs() {
+        #if os(tvOS)
+        // tvOS has no form or page sheets. Full screen stays over-full-screen so a paused game underneath stays alive.
+        // A windowed page uses a custom transition that slides in and out from the bottom, like ASSheetView.
+        if fullScreen {
+            modalPresentationStyle = .overFullScreen
+            transitioningDelegate = nil
+        } else {
+            modalPresentationStyle = .custom
+            transitioningDelegate = self
+        }
+        #else
         if UIDevice.isPad {
             modalPresentationStyle = .formSheet
             preferredContentSize = R.Size.PreferredContentSize
@@ -66,6 +85,7 @@ class BaseViewController: UIViewController {
         }
         
         setupScreenEdgePanGestures()
+        #endif
     }
     
     deinit {
@@ -92,11 +112,22 @@ class BaseViewController: UIViewController {
             view.insertSubview(maskView, at: 0)
             maskView.snp.makeConstraints { make in
                 make.leading.top.trailing.equalToSuperview()
-                make.height.equalTo(R.Size.PageBackgroundMaskHeight)
+                make.height.equalTo(R.Size.PageBackgroundMaskHeight(window: hostingWindow))
             }
             maskView.isHidden = !enableBackgroundMask
             backgroundMaskView = maskView
         }
+        
+#if os(tvOS)
+        if enableBackgroundDecoration, let _ = presentingViewController {
+            let backgroundView = ASSheetView.BackgroundView()
+            view.addSubview(backgroundView)
+            backgroundView.snp.makeConstraints { make in
+                make.edges.equalToSuperview()
+            }
+        }
+#endif
+        
     }
     
     override func viewWillAppear(_ animated: Bool) {
@@ -108,8 +139,30 @@ class BaseViewController: UIViewController {
                 }
             })
         }
+        #if !os(tvOS)
         setNeedsUpdateOfScreenEdgesDeferringSystemGestures()
+        #endif
     }
+    
+#if os(tvOS)
+    override func viewWillLayoutSubviews() {
+        super.viewWillLayoutSubviews()
+        guard let frame = tvWindowedFrame() else { return }
+        view.layerCornerRadius = R.Size.CornerRadiusLarge
+        // A frame write while the slide transform is active cancels the animation.
+        guard !isTVSheetTransitioning else { return }
+        view.frame = frame
+    }
+    
+    /// Windowed card frame. Explicit `.fullScreen` presentations (the game) stay full screen.
+    fileprivate func tvWindowedFrame() -> CGRect? {
+        guard !fullScreen,
+              modalPresentationStyle != .fullScreen,
+              presentingViewController != nil,
+              let window = UIWindow.applicationWindow else { return nil }
+        return CGRect(center: window.center, size: R.Size.SheetWindowMaxSize)
+    }
+#endif
     
     override var presentingViewController: UIViewController? {
         if let vc = super.presentingViewController {
@@ -145,25 +198,37 @@ class BaseViewController: UIViewController {
     }
     
     override func viewWillTransition(to size: CGSize, with coordinator: any UIViewControllerTransitionCoordinator) {
+        #if !os(tvOS)
+        OrientationLockPin.resistPortraitTransitionIfNeeded(to: size)
+        #endif
         super.viewWillTransition(to: size, with: coordinator)
         coordinator.animate(alongsideTransition: { [weak self] _ in
             self?.setPreferredContentSize()
             self?.backgroundMaskView?.snp.updateConstraints { make in
-                make.height.equalTo(R.Size.PageBackgroundMaskHeight)
+                make.height.equalTo(R.Size.PageBackgroundMaskHeight(window: self?.hostingWindow))
             }
+        }, completion: { _ in
+            #if !os(tvOS)
+            if #available(iOS 27.1, tvOS 27.1, *) {
+                DuoTabletopKit.relayoutTabletopPanesIfNeeded()
+            }
+            #endif
         })
     }
     
+    #if !os(tvOS)
     override var prefersStatusBarHidden: Bool {
-        if UIDevice.isPad {
-            return UIDevice.isLandscape
+        if let shouldHidden = UIViewController.shouldStatusBarHidden(window: hostingWindow,
+                                                                     presentedViewController: presentedViewController) {
+            return shouldHidden
         }
         return super.prefersStatusBarHidden
     }
+    #endif
     
     fileprivate func setPreferredContentSize() {
-        if UIDevice.isPad {
-            if let _ = self.presentingViewController { //如果自己是被present出来的话 就执行
+        if UIDevice.isPad || UIDevice.isTV || UIDevice.isPhoneDuoInnerFullScreen {
+            if let _ = self.presentingViewController { // Only when this controller is presented
                 let size = R.Size.PreferredContentSize
                 if self.preferredContentSize != size {
                     self.preferredContentSize = size
@@ -172,6 +237,7 @@ class BaseViewController: UIViewController {
         }
     }
     
+    #if !os(tvOS)
     fileprivate func setupScreenEdgePanGestures() {
         let delegate = (self as? UIGestureRecognizerDelegate) ?? nil
         view.addScreenEdgePanGesture(edges: .left, handler: { [weak self] gesture in
@@ -195,4 +261,156 @@ class BaseViewController: UIViewController {
         return [.left, .right]
     }
     
+    override var supportedInterfaceOrientations: UIInterfaceOrientationMask {
+        OrientationLockPin.resolvedMask(for: hostingWindow)
+    }
+    
+    @available(iOS 26.0, tvOS 26.0, *)
+    override var prefersInterfaceOrientationLocked: Bool {
+        if #available(iOS 27.1, tvOS 27.1, *), DuoTabletopKit.isTabletopActive {
+            return DuoTabletopKit.isTabletopOrientationLocked
+        }
+        return OrientationLockPin.prefersLocked
+    }
+    #endif
+    
 }
+
+#if os(tvOS)
+extension BaseViewController: UIViewControllerTransitioningDelegate {
+    func animationController(forPresented presented: UIViewController, presenting: UIViewController, source: UIViewController) -> UIViewControllerAnimatedTransitioning? {
+        guard presented.modalPresentationStyle == .custom, !fullScreen else { return nil }
+        return TVWindowedSheetAnimator(isPresenting: true)
+    }
+    
+    func animationController(forDismissed dismissed: UIViewController) -> UIViewControllerAnimatedTransitioning? {
+        guard dismissed.modalPresentationStyle == .custom, !fullScreen else { return nil }
+        return TVWindowedSheetAnimator(isPresenting: false)
+    }
+    
+    func presentationController(forPresented presented: UIViewController, presenting: UIViewController?, source: UIViewController) -> UIPresentationController? {
+        guard presented.modalPresentationStyle == .custom, !fullScreen else { return nil }
+        return TVWindowedSheetPresentationController(presentedViewController: presented, presenting: presenting)
+    }
+    
+    func adaptivePresentationStyle(for controller: UIPresentationController) -> UIModalPresentationStyle {
+        .none
+    }
+    
+    func adaptivePresentationStyle(for controller: UIPresentationController, traitCollection: UITraitCollection) -> UIModalPresentationStyle {
+        .none
+    }
+}
+
+/// Slides a windowed tvOS page up from the bottom and back down, matching ASSheetView's sheet motion.
+private final class TVWindowedSheetAnimator: NSObject, UIViewControllerAnimatedTransitioning {
+    private let isPresenting: Bool
+    /// Same timings as ProHUD's sheet build-in / build-out.
+    private let presentDuration: TimeInterval = 0.38
+    private let dismissDuration: TimeInterval = 0.24
+    
+    init(isPresenting: Bool) {
+        self.isPresenting = isPresenting
+    }
+    
+    func transitionDuration(using transitionContext: UIViewControllerContextTransitioning?) -> TimeInterval {
+        isPresenting ? presentDuration : dismissDuration
+    }
+    
+    func animateTransition(using transitionContext: UIViewControllerContextTransitioning) {
+        if isPresenting {
+            animatePresentation(using: transitionContext)
+        } else {
+            animateDismissal(using: transitionContext)
+        }
+    }
+    
+    private func animatePresentation(using transitionContext: UIViewControllerContextTransitioning) {
+        guard let toView = transitionContext.view(forKey: .to),
+              let toController = transitionContext.viewController(forKey: .to) else {
+            transitionContext.completeTransition(false)
+            return
+        }
+        let container = transitionContext.containerView
+        container.addSubview(toView)
+        let finalFrame = transitionContext.finalFrame(for: toController)
+        toView.frame = finalFrame == .zero ? container.bounds : finalFrame
+        toView.layoutIfNeeded()
+        let sheet = toController as? BaseViewController
+        sheet?.isTVSheetTransitioning = true
+        let travel = offscreenTravel(for: toView, in: container)
+        toView.transform = CGAffineTransform(translationX: 0, y: travel)
+        UIView.animate(withDuration: presentDuration,
+                       delay: 0,
+                       usingSpringWithDamping: 1,
+                       initialSpringVelocity: 0.5,
+                       options: [.allowUserInteraction, .curveEaseOut]) {
+            toView.transform = .identity
+        } completion: { _ in
+            let completed = !transitionContext.transitionWasCancelled
+            toView.transform = .identity
+            sheet?.isTVSheetTransitioning = false
+            if completed {
+                toView.frame = finalFrame == .zero ? toView.frame : finalFrame
+            } else {
+                toView.removeFromSuperview()
+            }
+            transitionContext.completeTransition(completed)
+        }
+    }
+    
+    private func animateDismissal(using transitionContext: UIViewControllerContextTransitioning) {
+        guard let fromView = transitionContext.view(forKey: .from) else {
+            transitionContext.completeTransition(false)
+            return
+        }
+        let sheet = transitionContext.viewController(forKey: .from) as? BaseViewController
+        sheet?.isTVSheetTransitioning = true
+        let travel = offscreenTravel(for: fromView, in: transitionContext.containerView)
+        UIView.animate(withDuration: dismissDuration, delay: 0, options: [.allowUserInteraction]) {
+            fromView.transform = CGAffineTransform(translationX: 0, y: travel)
+        } completion: { _ in
+            let completed = !transitionContext.transitionWasCancelled
+            sheet?.isTVSheetTransitioning = false
+            if !completed {
+                fromView.transform = .identity
+            }
+            transitionContext.completeTransition(completed)
+        }
+    }
+    
+    /// Distance that puts the card's top edge on the container's bottom edge, same as ProHUD's sheet translate-out.
+    private func offscreenTravel(for view: UIView, in container: UIView) -> CGFloat {
+        let travel = container.bounds.height - view.frame.minY
+        return travel > 0 ? travel : container.bounds.height
+    }
+}
+
+/// Keeps the presented view at the windowed card size. overFullScreen would reset it to the full container and cancel the slide.
+private final class TVWindowedSheetPresentationController: UIPresentationController {
+    override var shouldRemovePresentersView: Bool { false }
+    
+    override var frameOfPresentedViewInContainerView: CGRect {
+        if let frame = (presentedViewController as? BaseViewController)?.tvWindowedFrame() {
+            return frame
+        }
+        guard let containerView else { return .zero }
+        return CGRect(center: CGPoint(x: containerView.bounds.midX, y: containerView.bounds.midY),
+                      size: R.Size.SheetWindowMaxSize)
+    }
+    
+    override func containerViewWillLayoutSubviews() {
+        guard let presentedView else { return }
+        if (presentedViewController as? BaseViewController)?.isTVSheetTransitioning == true {
+            return
+        }
+        presentedView.transform = .identity
+        presentedView.frame = frameOfPresentedViewInContainerView
+        presentedView.layerCornerRadius = R.Size.CornerRadiusLarge
+    }
+    
+    override func adaptivePresentationStyle(for traitCollection: UITraitCollection) -> UIModalPresentationStyle {
+        .none
+    }
+}
+#endif

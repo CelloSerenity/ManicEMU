@@ -77,7 +77,12 @@ class SkinCollectionViewCell: UICollectionViewCell {
     private var playcaseButton: UIImageView = {
         let view = UIImageView(image: R.image.playcase_footnote())
         view.enablePressEffect = true
+        #if os(tvOS)
+        // Hidden unless the skin is PlayCase, so it does not steal grid navigation on other cells.
+        view.isFocusable = true
+        #else
         view.isFocusable = false
+        #endif
         view.isHidden = true
         view.isUserInteractionEnabled = true
         return view
@@ -93,7 +98,7 @@ class SkinCollectionViewCell: UICollectionViewCell {
                                                          right: R.Size.ContentSpaceSmall),
                                 titlePosition: .right,
                                 enableGlass: true)
-        view.isFocusable = false
+        view.isFocusable = true
         view.enableRoundCorner = true
         view.isHidden = true
         return view
@@ -108,7 +113,7 @@ class SkinCollectionViewCell: UICollectionViewCell {
     override init(frame: CGRect) {
         super.init(frame: frame)
         enablePressEffect = true
-        enableFocusEffects = false
+        focusEffectStyle = .roundCorner
         
         layerCornerRadius = R.Size.CornerRadiusMedium
         backgroundColor = R.Color.BackgroundPrimary
@@ -168,6 +173,7 @@ class SkinCollectionViewCell: UICollectionViewCell {
         onPreview = nil
         onPlaycaseTap = nil
         onFocusConfirm = nil
+        focusCommands = []
     }
     
     func setData(controllerSkin: ControllerSkin?,
@@ -184,9 +190,9 @@ class SkinCollectionViewCell: UICollectionViewCell {
         if needsSkinUpdate {
             let screenAspectRatio: CGFloat
             if traits.orientation == .portrait {
-                screenAspectRatio = R.Size.WindowSize.aspectRatio
+                screenAspectRatio = R.Size.ApplicationWindowSize.aspectRatio
             } else {
-                screenAspectRatio = R.Size.WindowSize.height/R.Size.WindowSize.width
+                screenAspectRatio = R.Size.ApplicationWindowSize.height/R.Size.ApplicationWindowSize.width
             }
             if let aspectRatio = controllerSkin?.aspectRatio(for: traits), abs(aspectRatio.aspectRatio - screenAspectRatio) > 0.1 {
                 controllerView.snp.updateConstraints { make in

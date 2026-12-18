@@ -18,7 +18,9 @@ class ShaderPreviewView: RoundAndBorderView {
                                                  background: R.Color.BackgroundQuaternary))
         view.didTapButton = { [weak self] in
             guard let self else { return }
-            ImageFetcher.showCommonFetcher(sources: [.capture, .library, .file], completion: { [weak self] fetchImage, _ in
+            ImageFetcher.showCommonFetcher(sources: [.capture, .library, .file],
+                                           in: self.hostingWindowScene,
+                                           completion: { [weak self] fetchImage, _ in
                 guard let self, let fetchImage = fetchImage?.scaled(toSize: self.dimensions) else { return }
                 self.image = fetchImage
             })
@@ -26,7 +28,7 @@ class ShaderPreviewView: RoundAndBorderView {
         return view
     }()
     
-    private var dimensions = CGSize(width: 200, height: 150)
+    private var dimensions = sizeScaled(CGSize(width: 200, height: 150))
     var image = R.image.shader_preview()! {
         didSet {
             updatePreview()
@@ -56,15 +58,6 @@ class ShaderPreviewView: RoundAndBorderView {
         }
         
         addSubview(imageView)
-        imageView.snp.makeConstraints { make in
-            make.center.equalToSuperview()
-            make.width.equalTo(imageView.snp.height).multipliedBy(self.dimensions.width/self.dimensions.height)
-            if self.dimensions.width >= self.dimensions.height {
-                make.top.bottom.equalToSuperview().inset(R.Size.ContentSpaceMedium)
-            } else {
-                make.leading.trailing.equalToSuperview().inset(R.Size.ContentSpaceMedium)
-            }
-        }
         
         addSubview(changeImageButton)
         changeImageButton.snp.makeConstraints { make in
@@ -72,6 +65,19 @@ class ShaderPreviewView: RoundAndBorderView {
         }
         
         updatePreview()
+    }
+    
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        imageView.snp.remakeConstraints { make in
+            make.center.equalToSuperview()
+            make.width.equalTo(imageView.snp.height).multipliedBy(self.dimensions.width/self.dimensions.height)
+            if size.IsRelativelyWideRectangle {
+                make.top.bottom.equalToSuperview().inset(R.Size.ContentSpaceMedium)
+            } else {
+                make.leading.trailing.equalToSuperview().inset(R.Size.ContentSpaceMedium)
+            }
+        }
     }
     
     @MainActor required init?(coder: NSCoder) {

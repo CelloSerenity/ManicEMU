@@ -5,6 +5,7 @@
 //  Created by Daiuno on 2026/8/12.
 //  Copyright © 2026 Manic EMU. All rights reserved.
 //
+import ProHUD
 
 class GameMetadataView: BaseView {
     private static let overviewMaxHeight: CGFloat = 90
@@ -295,7 +296,7 @@ extension GameMetadataView {
     private static func makeESRPCell(metadata: GameMetadata) -> ASListPage.Cell {
         if let rating = metadata.ESRPRating {
             return .normal([
-                .icon(rating.icon, iconSize: R.Size.ButtonExtraLarge),
+                .icon(rating.icon, iconSize: .fixSize(CGSize(R.Size.ButtonExtraLarge))),
                 .title(.largeText(rating.abbr)),
                 .detail(.extraSmallText(rating.desc, numberOfLines: 0)),
                 .chevron(.init())
@@ -309,7 +310,7 @@ extension GameMetadataView {
     private static func makeESRPOptionCell(rating: ESRP?, isSelected: Bool) -> ASListPage.Cell {
         if let rating {
             return .normal([
-                .icon(rating.icon, iconSize: R.Size.ButtonSmall),
+                .icon(rating.icon, iconSize: .fixSize(CGSize(R.Size.ButtonSmall))),
                 .title(.largeText(rating.abbr)),
                 .detail(.extraSmallText(rating.desc, numberOfLines: 0)),
                 .radio(.init(isSelected: isSelected))

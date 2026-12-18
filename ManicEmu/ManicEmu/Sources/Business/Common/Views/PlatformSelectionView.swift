@@ -34,11 +34,13 @@ class PlatformSelectionView: BaseView {
             
         }
         
+        let cells = options.enumerated().map { index, gameType in
+            gameType.listCell(appending: .radio(.init(isSelected: selectedIndexPath == index)))
+        }
         OptionsSheetView.show(icon: GameOption.platformChange.icon,
                                title: R.string.localizable.platformSelectionTitle(),
                                detail: R.string.localizable.platformSelectionDetail(detailString),
-                               options: options.map({ $0.localizedName }),
-                               selectedIndex: selectedIndexPath,
+                               cellOptions: cells,
                                cancelEnable: cancelEnable, completion: { index in
             if let index {
                 let gameType = options[index]
@@ -56,6 +58,9 @@ class PlatformSelectionView: BaseView {
                             Log.debug("[PlatformSelection] using \(globalCoreSwitch.getUsingCoreName(gameType: gameType) ?? "Unknown")(index) core for \(gameType.localizedShortName)")
                             game.defaultCore = index
                         }
+#if !SIDE_LOAD
+                        FilesSyncPolicy.applyDefaultROMSyncFlag(to: game)
+#endif
                     }
                 }
                 // Fill PSP game code when switching to PSP.
@@ -87,10 +92,25 @@ class PlatformSelectionView: BaseView {
                     }
                 }
                 
+                if gameType == .psv {
+#if !SIMULATOR
+                    FilesImporter.installSelectedPSV(games: games)
+#else
+                    Game.change { _ in
+                        for game in games {
+                            game.gameType = .unknown
+                        }
+                    }
+#endif
+                }
+                
                 NotificationCenter.default.post(name: R.NotificationName.PlatformSelectionChange, object: nil)
                 for game in games {
                     game.matchCover(force: true)
                 }
+#if !SIDE_LOAD
+                FilesSyncManager.shared.applyROMSyncAfterGameTypeChange(for: games)
+#endif
             }
             completion?()
         })

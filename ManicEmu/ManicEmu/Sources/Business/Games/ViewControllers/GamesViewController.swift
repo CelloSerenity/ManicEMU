@@ -8,7 +8,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import UIKit
+#if os(iOS)
 import SideMenu
+#endif
 import RealmSwift
 
 class GamesViewController: BaseViewController {
@@ -16,18 +18,19 @@ class GamesViewController: BaseViewController {
     private lazy var gamesNavigationView: GamesNavigationView = {
         let view = GamesNavigationView()
         view.controllerButton.didTapButton = { [weak self] in
-            guard let self = self else { return }
+            guard let self else { return }
             self.showSideMenu(leftSide: true)
         }
         
         view.historyButton.didTapButton = { [weak self] in
-            guard let self = self else { return }
+            guard let self else { return }
             self.showSideMenu(leftSide: false)
         }
         
         view.scrollToTopView.addTapGesture { [weak self] gesture in
-            if UIDevice.isPhone && UIDevice.isLandscape {
-                self?.gamesListView?.scrollToTop()
+            guard let self else { return }
+            if UIDevice.isPhone && self.view.preferredLayoutStyle == .landscape {
+                self.gamesListView?.scrollToTop()
             }
         }
         
@@ -94,7 +97,7 @@ class GamesViewController: BaseViewController {
         view.needsUpdateToolViewVisible = { [weak self] show in
             guard let self = self,
                   UIDevice.isPhone,
-                  !UIDevice.isLandscape,
+                  self.view.preferredLayoutStyle == .portrait,
                   self.gamesToolView.isHidden != !show else { return }
             
             self.gamesListView?.snp.updateConstraints { make in
@@ -120,7 +123,7 @@ class GamesViewController: BaseViewController {
             if empty {
                 self.gamesToolView.stopSearch()
             }
-            if UIDevice.isPhone && UIDevice.isLandscape {
+            if UIDevice.isPhone && self.view.preferredLayoutStyle == .landscape {
                 self.gamesToolView.isHidden = true
             } else {
                 self.gamesToolView.isHidden = empty
@@ -154,14 +157,33 @@ class GamesViewController: BaseViewController {
     
     override func viewDidLoad() {
         super.viewDidLoad()
-        self.updateViews()
+        self.updateViews(isLandscape: view.preferredLayoutStyle == .landscape)
         //处理Launch Link
         if let launchGameID = ApplicationSceneDelegate.launchGameID {
             ApplicationSceneDelegate.launchGameID = nil
             let realm = Database.realm
             if let game = realm.object(ofType: Game.self, forPrimaryKey: launchGameID) {
-                game.handleTapAction(forceQuick: true)
+                game.handleTapAction(forceQuick: true, in: hostingWindowScene)
             }
+        } else {
+            DispatchQueue.main.asyncAfter(delay: 5, execute: {
+                //show changelog view
+                let appVersion = R.Config.AppVersion
+                let defaultKey = appVersion + "Updation"
+                if !UserDefaults.standard.bool(forKey: defaultKey) {
+                    let detail: String
+#if SIDE_LOAD
+                    detail = R.string.whatsNewSideload.whatsNewDetail()
+#else
+                    detail = R.string.whatsNewAppStore.whatsNewDetail()
+#endif
+                    ASSheetView.show(.init(style: .updation(title: R.string.localizable.whatsNew(appVersion), detail: detail)),
+                                     action: { _, _ in
+                        return .dismiss()
+                    })
+                    UserDefaults.standard.setValue(true, forKey: defaultKey)
+                }
+            })
         }
     }
     
@@ -169,9 +191,7 @@ class GamesViewController: BaseViewController {
         super.viewWillTransition(to: size, with: coordinator)
         //侧栏关闭不阻塞视图交接 否则横屏视图会先被压到竖屏宽度再卸载
         hideSideMenu()
-        
-        let isTargetLandscape = size.width > size.height
-        if isTargetLandscape {
+        if size.IsRelativelyWideRectangle {
             //竖→横：等父容器已经是横屏尺寸后再挂上横屏视图 避免导航栏在430宽度下约束冲突
             coordinator.animate(alongsideTransition: { [weak self] _ in
                 self?.updateViews(isLandscape: true)
@@ -186,8 +206,9 @@ class GamesViewController: BaseViewController {
         }
     }
     
+    #if !os(tvOS)
     override func handleScreenPanGesture(edges: UIRectEdge, gesture: UIScreenEdgePanGestureRecognizer) {
-        if UIDevice.isPhone || (UIDevice.isPad && !UIDevice.isLandscape) {
+        if view.preferredLayoutStyle == .portrait {
             if edges == .left {
                 showSideMenu(leftSide: true)
             } else if edges == .right {
@@ -195,6 +216,7 @@ class GamesViewController: BaseViewController {
             }
         }
     }
+    #endif
     
     private func showSideMenu(leftSide: Bool) {
         var leftSide = leftSide
@@ -222,7 +244,7 @@ class GamesViewController: BaseViewController {
                 guard let self = self else { return }
                 if Settings.defalut.quickGame {
                     self.hideSideMenu(completion: {
-                        game.handleTapAction(forceQuick: true)
+                        game.handleTapAction(forceQuick: true, in: self.hostingWindowScene)
                     })
                 } else {
                     // Wait for side menu dismiss before presenting GameInfo; overlapping
@@ -239,15 +261,21 @@ class GamesViewController: BaseViewController {
         }
         
         UIDevice.generateHaptic()
+        #if os(tvOS)
+        // No SideMenu on Apple TV: present the same content full screen.
+        sideMenu = containerVC
+        topViewController(in: hostingWindowScene)?.present(containerVC, animated: true)
+        #else
         let menu = SideMenuNavigationController(rootViewController: containerVC)
         menu.navigationBar.isHidden = true
         menu.presentDuration = R.Numbers.LongAnimationDuration
         menu.dismissDuration = R.Numbers.LongAnimationDuration
         menu.leftSide = leftSide
-        menu.menuWidth = R.Size.SideMenuWidth
+        menu.menuWidth = R.Size.SideMenuWidth(window: hostingWindow)
         menu.presentationStyle = SideMenuShowStyle()
         sideMenu = menu
-        topViewController()?.present(menu, animated: true)
+        topViewController(in: hostingWindowScene)?.present(menu, animated: true)
+        #endif
     }
     
     private func hideSideMenu(completion: (()->Void)? = nil) {
@@ -259,7 +287,7 @@ class GamesViewController: BaseViewController {
     }
     
     ///按目标方向交接横竖屏列表 先挂上新视图再卸掉旧视图 避免露出底层背景
-    private func updateViews(isLandscape: Bool = UIDevice.isLandscape) {
+    private func updateViews(isLandscape: Bool) {
         if isLandscape {
             if gameListLandscapeView?.superview != nil { return }
             
@@ -286,7 +314,7 @@ class GamesViewController: BaseViewController {
                 view.addSubview(gamesNavigationView)
             }
             gamesNavigationView.snp.remakeConstraints { make in
-                make.top.equalToSuperview().offset(R.Size.ContentInsetTop)
+                make.top.equalToSuperview().offset(R.Size.ContentInsetTop(window: hostingWindow))
                 make.leading.trailing.equalTo(view.safeAreaLayoutGuide)
                 make.height.equalTo(R.Size.ItemHeightMedium)
             }
@@ -311,7 +339,12 @@ class GamesViewController: BaseViewController {
             }
             portraitListView.snp.remakeConstraints { make in
                 make.top.equalTo(gamesNavigationView.snp.bottom).offset(gamesToolViewIsHidden ? 0 : R.Size.GamesToolViewHeight)
-                make.leading.bottom.trailing.equalToSuperview()
+                if UIDevice.isPhoneDuoOuter || UIDevice.isPhoneDuoSplitView {
+                    make.leading.trailing.equalTo(view.safeAreaLayoutGuide)
+                    make.bottom.equalToSuperview()
+                } else {
+                    make.leading.bottom.trailing.equalToSuperview()
+                }
             }
             
             if gamesSeperatorView.superview == nil {
@@ -322,6 +355,7 @@ class GamesViewController: BaseViewController {
                 make.bottom.equalTo(portraitListView.snp.top).offset(5)
                 make.height.equalTo(10)
             }
+            gamesSeperatorView.isHidden = false
             if gameListLandscapeView != nil {
                 view.layoutIfNeeded()
             }
@@ -349,7 +383,23 @@ class GamesViewController: BaseViewController {
     }
     
     func updateLandscapeBackgroundIfNeed() {
-        guard UIDevice.isLandscape else { return }
+        guard view.preferredLayoutStyle == .landscape else { return }
         gameListLandscapeView?.updateFocusedGameInfo()
+    }
+    
+    func scrollToLastGame() {
+        if view.preferredLayoutStyle == .landscape {
+            gameListLandscapeView?.scrollToLastGame()
+        } else {
+            gamesListView?.scrollToLastGame()
+        }
+    }
+    
+    func scrollToFirstGame() {
+        if view.preferredLayoutStyle == .landscape {
+            gameListLandscapeView?.scrollToFirstGame()
+        } else {
+            gamesListView?.scrollToFirstGame()
+        }
     }
 }
