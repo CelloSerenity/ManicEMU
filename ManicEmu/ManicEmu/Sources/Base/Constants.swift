@@ -1522,7 +1522,8 @@ extension _R {
         ]
         
         static let WiiBios = [
-            BIOSItem(fileName: "keys.bin", imported: false, desc: R.string.localizable.wiiKeysBinDesc(), required: true)
+            BIOSItem(fileName: "keys.bin", imported: false, desc: R.string.localizable.wiiKeysBinDesc(), required: true),
+            BIOSItem(fileName: "nand.bin", imported: false, desc: "Wii BootMii NAND backup - Required for the System Menu", required: false)
         ]
         
         static let ArcadeDSBios = [

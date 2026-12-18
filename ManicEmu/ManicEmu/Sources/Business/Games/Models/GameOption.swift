@@ -1358,7 +1358,7 @@ enum GameOption: Int, CaseIterable {
             return [.rename, .cover, .delete]
         }
         
-        if game.isNDSHomeMenuGame {
+        if game.isNDSHomeMenuGame || game.isWiiSystemMenuGame {
             return [.delete]
         }
         

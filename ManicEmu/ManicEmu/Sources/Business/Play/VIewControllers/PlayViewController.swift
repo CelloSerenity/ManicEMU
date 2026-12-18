@@ -233,7 +233,7 @@ class PlayViewController: GameViewController {
         }
         
         game.ensurePS1BinCueSheet()
-        if game.isRomExtsts || game.isNDSHomeMenuGame || game.isDOSHomeMenuGame {
+        if game.isRomExtsts || game.isNDSHomeMenuGame || game.isDOSHomeMenuGame || game.isWiiSystemMenuGame {
             func showPlayView() {
                 if game.gameType == ._3ds, ThreeDS.isEncryptedROM(at: game.romUrl) {
                     if !ThreeDS.hasAesKeys {

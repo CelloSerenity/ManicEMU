@@ -430,7 +430,7 @@ enum FilesSyncPolicy {
 extension Game {
     /// Local ROM files/directories that belong to this game for iCloud include/exclude.
     var iCloudROMFileURLs: [URL] {
-        if isUrlGame || isAzaharArticBase || gameType == .symbian {
+        if isUrlGame || isAzaharArticBase || gameType == .symbian || isWiiSystemMenuGame {
             return []
         }
         let url = romUrl

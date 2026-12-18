@@ -376,7 +376,9 @@ class GameListView: BaseView {
         let sortType = GameSortType(rawValue: Theme.defalut.getExtraInt(key: ExtraKey.gameSortType.rawValue) ?? 0) ?? .title
         let sortOrder = GameSortOrder(rawValue: Theme.defalut.getExtraInt(key: ExtraKey.gameSortOrder.rawValue) ?? 0) ?? .ascending
         normalDatas = groupGames.mapValues { $0.sorted(by: {
-            if $0.gameType == .ds {
+            if $0.gameType == .wii, $0.isWiiSystemMenuGame != $1.isWiiSystemMenuGame {
+                return $0.isWiiSystemMenuGame
+            } else if $0.gameType == .ds {
                 //特殊处理NDS排序 总是保证Home Menu排在首位
                 let priority: [String: Int] = [ Game.DsHomeMenuPrimaryKey: 0, Game.DsiHomeMenuPrimaryKey: 1 ]
                 let lhsPriority = priority[$0.id] ?? Int.max
@@ -1081,7 +1083,7 @@ extension GameListView: UICollectionViewDelegate {
                 if game.gameType == .unknown {
                     UIView.makeToast(message: R.string.localizable.unknownPlatformGameSelectWarn())
                     return false
-                } else if game.id == Game.DsHomeMenuPrimaryKey || game.id == Game.DsiHomeMenuPrimaryKey {
+                } else if game.id == Game.DsHomeMenuPrimaryKey || game.id == Game.DsiHomeMenuPrimaryKey || game.isWiiSystemMenuGame {
                     UIView.makeToast(message: R.string.localizable.homeMenuSelectWarn())
                     return false
                 }

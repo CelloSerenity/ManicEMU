@@ -145,7 +145,7 @@ extension GameOption {
                                 }
                             } else if game.gameType == .psv {
                                 // The installed app is removed from ux0 before this write.
-                            } else if !game.isUrlGame, game.isRomExtsts {
+                            } else if !game.isUrlGame, !game.isWiiSystemMenuGame, game.isRomExtsts {
                                 if game.gameType == ._3ds, game.fileExtension.lowercased() == "app", let range = game.romUrl.path.range(of: "/content/") {
                                     let gamePath = String(game.romUrl.path[...range.lowerBound])
                                     try FileManager.safeRemoveItem(at: URL(fileURLWithPath: gamePath))

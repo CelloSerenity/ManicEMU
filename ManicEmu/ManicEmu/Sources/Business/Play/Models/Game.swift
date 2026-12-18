@@ -109,6 +109,7 @@ class Game: Object, ObjectUpdatable {
     
     static let DsHomeMenuPrimaryKey = "Home Menu"
     static let DsiHomeMenuPrimaryKey = "Home Menu (DSi)"
+    static let WiiSystemMenuPrimaryKey = "System Menu (Wii)"
     static let DOSHomeMenuPrimaryKey = "Home Menu (DOSBox)"
     static let SymbianHomePrimary = "Home Menu (Symbian)"
     /// Marker used by shortcut games that launch via a third-party URL scheme.
@@ -176,6 +177,9 @@ class Game: Object, ObjectUpdatable {
     
     // ROM file path
     var romUrl: URL {
+        if isWiiSystemMenuGame {
+            return Wii.systemMenuURL
+        }
         if isMultiFileGame {
             return URL(fileURLWithPath: R.Path.Data.appendingPathComponent(fileName.deletingPathExtension).appendingPathComponent(fileName))
         }
@@ -404,6 +408,9 @@ class Game: Object, ObjectUpdatable {
             // Only the system firmware blocks launch. Font packages stay optional.
             return !PSVEmulatorBridge.firmwareInstalled
         }
+        if isWiiSystemMenuGame {
+            return !Wii.systemMenuInstalled
+        }
         let requireBIOS: [BIOSItem]
         if gameType == .mcd {
             if defaultCore == 2 {
@@ -434,6 +441,10 @@ class Game: Object, ObjectUpdatable {
         }
         let fileManager = FileManager.default
         for bios in requireBIOS {
+            if gameType == .wii, bios.fileName == "nand.bin" {
+                if !Wii.systemMenuInstalled { return true }
+                continue
+            }
             var biosInLib = R.Path.System.appendingPathComponent(bios.fileName)
             if gameType == .dc {
                 biosInLib = R.Path.Flycast.appendingPathComponent("dc/\(bios.fileName)")
@@ -778,6 +789,10 @@ class Game: Object, ObjectUpdatable {
         return false
     }
     
+    var isWiiSystemMenuGame: Bool {
+        gameType == .wii && id == Game.WiiSystemMenuPrimaryKey
+    }
+
     var isNDSHomeMenuGame: Bool {
         guard gameType == .ds else { return false }
         if isDSHomeMenuGame || isDSiHomeMenuGame {
@@ -1805,7 +1820,13 @@ class Game: Object, ObjectUpdatable {
     func handleTapAction(forceQuick: Bool = false,
                          saveState: GameSaveState? = nil,
                          in scene: UIWindowScene?) {
-        if isNDSHomeMenuGame {
+        if isWiiSystemMenuGame {
+            if Wii.systemMenuInstalled {
+                PlayViewController.startGame(game: self, saveState: saveState, in: scene)
+            } else {
+                BIOSSelectionView.show(gameType: gameType)
+            }
+        } else if isNDSHomeMenuGame {
             let biosCompletion = gameType.isNDSBiosComplete()
             if (id == Game.DsHomeMenuPrimaryKey && !biosCompletion.isDSComplete) ||
                 (id == Game.DsiHomeMenuPrimaryKey && !biosCompletion.isDsiComplete) {

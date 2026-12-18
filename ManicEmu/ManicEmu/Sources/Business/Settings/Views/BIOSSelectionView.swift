@@ -258,6 +258,10 @@ class BIOSSelectionView: BaseView {
                 biosItems[index].imported = fileManager.fileExists(atPath: R.Path.ThreeDSSystemData.appendingPathComponent("aes_keys.txt"))
                 continue
             }
+            if gameType == .wii, bios.fileName == "nand.bin" {
+                biosItems[index].imported = Wii.systemMenuInstalled
+                continue
+            }
             var biosInLib = R.Path.System.appendingPathComponent(bios.fileName)
             if gameType == .ngc {
                 let imported = [R.Path.GamecubeUserEUR, R.Path.GamecubeUserJAP, R.Path.GamecubeUserUSA]
@@ -409,6 +413,10 @@ class BIOSSelectionView: BaseView {
     }
 
     private func importBios(gameType: GameType) {
+        if gameType == .wii {
+            importWiiBios()
+            return
+        }
         func importFromFiles() {
             if gameType == .psv {
                 let pupType = UTType(filenameExtension: "pup")
@@ -564,6 +572,78 @@ class BIOSSelectionView: BaseView {
         }
     }
     
+    private func importWiiBios() {
+        FilesImporter.shared.presentImportController(supportedTypes: UTType.binTypes, allowsMultipleSelection: true, manualHandle: { [weak self] urls in
+            guard let self else { return }
+            let nand = urls.first { $0.lastPathComponent.lowercased() == "nand.bin" }
+            let keys = urls.first { $0.lastPathComponent.lowercased() == "keys.bin" }
+            guard nand != nil || keys != nil else {
+                UIView.makeToast(message: R.string.localizable.biosImportFailed())
+                return
+            }
+
+            func performImport() {
+                UIView.makeLoading()
+                DispatchQueue.global().async {
+                    var imported = [String]()
+                    do {
+                        if let nand {
+                            let keyLocations = [R.Path.System, R.Path.BIOS].map {
+                                URL(fileURLWithPath: $0).appendingPathComponent("keys.bin")
+                            }
+                            let keyURL = keys ?? keyLocations.first { FileManager.default.fileExists(atPath: $0.path) }
+                            let keyData = keyURL.flatMap { try? Data(contentsOf: $0) }
+                            try Wii.importNAND(at: nand, keys: keyData)
+                            imported = ["keys.bin", "nand.bin"]
+                        } else if let keys {
+                            for path in [R.Path.BIOS, R.Path.System] {
+                                try FileManager.safeCopyItem(at: keys, to: URL(fileURLWithPath: path).appendingPathComponent("keys.bin"), shouldReplace: true)
+                            }
+                            imported = ["keys.bin"]
+                        }
+                    } catch {
+                        Log.debug("Wii BIOS import failed: \(error)")
+                    }
+                    DispatchQueue.main.async {
+                        UIView.hideLoading()
+                        self.reloadImportState(gameType: .wii, updateViews: true)
+                        guard !imported.isEmpty else {
+                            UIView.makeToast(message: R.string.localizable.biosImportFailed())
+                            return
+                        }
+                        UIView.makeToast(message: R.string.localizable.biosImportSuccess(imported.joined(separator: "\n")))
+                        if Wii.systemMenuInstalled {
+                            let realm = Database.realm
+                            if let game = realm.object(ofType: Game.self, forPrimaryKey: Game.WiiSystemMenuPrimaryKey) {
+                                if game.isDeleted {
+                                    try? realm.write { game.isDeleted = false }
+                                }
+                            } else {
+                                let game = Game()
+                                game.id = Game.WiiSystemMenuPrimaryKey
+                                game.name = Game.WiiSystemMenuPrimaryKey
+                                game.fileExtension = "wad"
+                                game.gameType = .wii
+                                game.importDate = Date()
+                                game.extras = [ExtraKey.wiiController.rawValue: LibretroWiiController.wiimote.rawValue].jsonData()
+                                try? realm.write { realm.add(game) }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if nand != nil, FileManager.default.fileExists(atPath: Wii.nandDirectory.path) {
+                UIView.makeAlert(title: R.string.localizable.headsUp(),
+                                 detail: "Importing a Wii NAND backup replaces the current Wii NAND, including installed channels and Wii saves.",
+                                 confirmTitle: R.string.localizable.contineFilesImport(),
+                                 confirmAction: performImport)
+            } else {
+                performImport()
+            }
+        }, in: hostingWindowScene)
+    }
+
     private func import3DSNand(url: URL) -> Bool {
         //先检查zip里面有没有支持的文件类型
         if SSZipArchive.isFilePasswordProtected(atPath: url.path) {
