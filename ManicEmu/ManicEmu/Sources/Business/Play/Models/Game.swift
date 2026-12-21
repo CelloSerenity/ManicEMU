@@ -437,46 +437,32 @@ class Game: Object, ObjectUpdatable {
         } else if isPCSX2Core {
             requireBIOS = R.BIOS.PS2Bios.filter({ required ? $0.required : true })
         } else {
-            return false
+            requireBIOS = []
         }
-        let fileManager = FileManager.default
-        for bios in requireBIOS {
+        // These systems install firmware into their own directories.
+        guard ![GameType._3ds, .ngc, .arcade, .symbian].contains(gameType) else { return false }
+        let requiredFiles = Set(requireBIOS.map(\.fileName))
+        var missing = false
+        for bios in gameType.biosItems {
+            let installed: Bool
             if gameType == .wii, bios.fileName == "nand.bin" {
-                if !Wii.systemMenuInstalled { return true }
-                continue
-            }
-            var biosInLib = R.Path.System.appendingPathComponent(bios.fileName)
-            if gameType == .dc {
-                biosInLib = R.Path.Flycast.appendingPathComponent("dc/\(bios.fileName)")
-            }
-            let biosInDoc = R.Path.BIOS.appendingPathComponent(bios.fileName)
-            if fileManager.fileExists(atPath: biosInLib) {
-                continue
-            } else if fileManager.fileExists(atPath: biosInDoc) {
-                try? FileManager.safeCopyItem(at: URL(fileURLWithPath: biosInDoc), to: URL(fileURLWithPath: biosInLib))
-                continue
+                installed = Wii.systemMenuInstalled
             } else {
-                return true
+                let path = BIOSItem.runtimePath(fileName: bios.fileName, gameType: gameType)
+                installed = BIOSItem.isInstalled(fileName: bios.fileName, at: path)
+            }
+            if !installed, requiredFiles.contains(bios.fileName) {
+                missing = true
             }
         }
-        return false
+        return missing
     }
     
     var ps1ImportedBios: [BIOSItem] {
-        let ps1Bios = R.BIOS.PS1Bios
-        let fileManager = FileManager.default
-        var result = [BIOSItem]()
-        for bios in ps1Bios {
-            let biosInLib = R.Path.System.appendingPathComponent(bios.fileName)
-            let biosInDoc = R.Path.BIOS.appendingPathComponent(bios.fileName)
-            if fileManager.fileExists(atPath: biosInLib) {
-                result.append(bios)
-            } else if fileManager.fileExists(atPath: biosInDoc) {
-                try? FileManager.safeCopyItem(at: URL(fileURLWithPath: biosInDoc), to: URL(fileURLWithPath: biosInLib))
-                result.append(bios)
-            }
+        R.BIOS.PS1Bios.filter { bios in
+            let path = BIOSItem.runtimePath(fileName: bios.fileName, gameType: .ps1)
+            return BIOSItem.isInstalled(fileName: bios.fileName, at: path)
         }
-        return result
     }
     
     var ps1OverrideBios: String {

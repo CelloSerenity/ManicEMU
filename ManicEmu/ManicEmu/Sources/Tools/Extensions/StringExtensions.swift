@@ -358,6 +358,12 @@ extension String {
     }
     
     var libretroPath: String {
+        #if SIDE_LOAD
+        // LiveContainer's guest home can itself be nested inside Documents or Library.
+        if getenv("LC_HOME_PATH") != nil {
+            return self
+        }
+        #endif
         // Use .backwards for "/Library/" to match the app's Library directory,
         // not the user's ~/Library on macOS where the container path contains
         // "/Library/" twice (e.g., /Users/X/Library/Containers/.../Data/Library/...)

@@ -671,22 +671,10 @@ extension GameType {
         let dsiBiosItems = R.BIOS.DSBios.filter({ $0.fileName.hasPrefix("dsi_") })
         
         func isComplete(biosItems: [BIOSItem]) -> Bool {
-            var isComplete = true
-            let fileManager = FileManager.default
-            for bios in biosItems {
-                let biosInLib = R.Path.System.appendingPathComponent(bios.fileName)
-                let biosInDoc = R.Path.BIOS.appendingPathComponent(bios.fileName)
-                if fileManager.fileExists(atPath: biosInLib) {
-                    continue
-                } else if fileManager.fileExists(atPath: biosInDoc) {
-                    try? FileManager.safeCopyItem(at: URL(fileURLWithPath: biosInDoc), to: URL(fileURLWithPath: biosInLib))
-                    continue
-                } else {
-                    isComplete = false
-                    break
-                }
+            biosItems.allSatisfy { bios in
+                let path = BIOSItem.runtimePath(fileName: bios.fileName, gameType: .ds)
+                return BIOSItem.isInstalled(fileName: bios.fileName, at: path)
             }
-            return isComplete
         }
         
         return (isComplete(biosItems: dsBiosItems), isComplete(biosItems: dsiBiosItems))

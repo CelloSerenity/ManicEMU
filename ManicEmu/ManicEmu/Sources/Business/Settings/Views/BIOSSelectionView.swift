@@ -262,20 +262,14 @@ class BIOSSelectionView: BaseView {
                 biosItems[index].imported = Wii.systemMenuInstalled
                 continue
             }
-            var biosInLib = R.Path.System.appendingPathComponent(bios.fileName)
             if gameType == .ngc {
                 let imported = [R.Path.GamecubeUserEUR, R.Path.GamecubeUserJAP, R.Path.GamecubeUserUSA]
                     .contains { fileManager.fileExists(atPath: $0.appendingPathComponent("IPL.bin")) }
                 biosItems[index].imported = imported
                 continue
-            } else if gameType == .dc {
-                biosInLib = R.Path.Flycast.appendingPathComponent("dc/\(bios.fileName)")
-            } else if gameType == .c64 {
-                biosInLib = R.Path.System.appendingPathComponent("vice/\(bios.fileName)")
             }
-            let isBiosExists: Bool
             if gameType == .arcade {
-                isBiosExists = R.BIOS.MAMEBiosMap.keys.allSatisfy({
+                biosItems[index].imported = R.BIOS.MAMEBiosMap.keys.allSatisfy({
                     if R.BIOS.SegaArcadeBios.contains($0) {
                         return FileManager.default.fileExists(atPath: R.Path.Flycast.appendingPathComponent("dc/\($0)"))
                     } else {
@@ -283,16 +277,8 @@ class BIOSSelectionView: BaseView {
                     }
                 })
             } else {
-                isBiosExists = fileManager.fileExists(atPath: biosInLib)
-            }
-            if isBiosExists {
-                biosItems[index].imported = true
-            } else {
-                let biosInDoc = R.Path.BIOS.appendingPathComponent(bios.fileName)
-                if fileManager.fileExists(atPath: biosInDoc) {
-                    try? FileManager.safeCopyItem(at: URL(fileURLWithPath: biosInDoc), to: URL(fileURLWithPath: biosInLib))
-                    biosItems[index].imported = true
-                }
+                let path = BIOSItem.runtimePath(fileName: bios.fileName, gameType: gameType)
+                biosItems[index].imported = BIOSItem.isInstalled(fileName: bios.fileName, at: path)
             }
         }
         self.biosItemMaps[gameType] = biosItems
@@ -345,7 +331,7 @@ class BIOSSelectionView: BaseView {
                         if let matched {
                             let destURL = URL(fileURLWithPath: region.directory.appendingPathComponent(iplFileName))
                             do {
-                                try FileManager.safeCopyItem(at: matched, to: destURL, shouldReplace: true)
+                                try BIOSItem.copy(at: matched, to: destURL)
                                 success = FileManager.default.fileExists(atPath: destURL.path)
                             } catch {
                                 success = false
@@ -393,7 +379,7 @@ class BIOSSelectionView: BaseView {
                 if let matched {
                     let destination = URL(fileURLWithPath: R.Path.ThreeDSSystemData.appendingPathComponent(fileName))
                     do {
-                        try FileManager.safeCopyItem(at: matched, to: destination, shouldReplace: true)
+                        try BIOSItem.copy(at: matched, to: destination)
                         success = FileManager.default.fileExists(atPath: destination.path)
                     } catch {
                         success = false
@@ -467,44 +453,45 @@ class BIOSSelectionView: BaseView {
                     }
                     
                     var import3DSNandSuccess = true
-                    if matchs.count > 0 {
-                        for match in matchs {
-                            if match.fileName.lowercased() == "nand.zip" {
-                                import3DSNandSuccess = self.import3DSNand(url: match.url)
-                            } else {
-                                try? FileManager.safeCopyItem(at: match.url, to: URL(fileURLWithPath: R.Path.BIOS.appendingPathComponent(match.fileName)), shouldReplace: true)
-                                var matchFilePath = R.Path.System.appendingPathComponent(match.fileName)
-                                if gameType == .dc {
-                                    matchFilePath = R.Path.Flycast.appendingPathComponent("dc/\(match.fileName)")
-                                } else if gameType == .c64 {
-                                    try? FileManager.default.createDirectory(atPath: R.Path.System.appendingPathComponent("vice"), withIntermediateDirectories: true)
-                                    matchFilePath = R.Path.System.appendingPathComponent("vice/\(match.fileName)")
-                                }
-                                try? FileManager.safeCopyItem(at: match.url, to: URL(fileURLWithPath: matchFilePath), shouldReplace: true)
-                            }
+                    var copyErrors = [String]()
+                    matchs = matchs.filter { match in
+                        if match.fileName.lowercased() == "nand.zip" {
+                            import3DSNandSuccess = self.import3DSNand(url: match.url)
+                            return import3DSNandSuccess
                         }
-                        if !import3DSNandSuccess {
-                            matchs.removeAll(where: { $0.fileName.lowercased() == "nand.zip" })
+                        do {
+                            try BIOSItem.install(at: match.url, fileName: match.fileName, gameType: gameType)
+                            return true
+                        } catch {
+                            Log.debug("BIOS import failed: \(error)")
+                            copyErrors.append(R.string.localizable.filesImporterErrorBadCopy(match.fileName))
+                            return false
                         }
                     }
-                    
-                    if mameMatchs.count > 0 {
-                        for match in mameMatchs {
+
+                    mameMatchs = mameMatchs.filter { match in
+                        do {
+                            let path: String
                             if R.BIOS.SegaArcadeBios.contains(match.fileName) {
                                 //Some Sega arcade games need the flycast core to run, so copy the bios to the dc directory.
-                                try? FileManager.safeCopyItem(at: match.url,
-                                                              to: URL(fileURLWithPath: R.Path.Flycast.appendingPathComponent("dc/\(match.fileName)")),
-                                                              shouldReplace: true)
+                                path = BIOSItem.runtimePath(fileName: match.fileName, gameType: .dc)
                             } else {
-                                try? FileManager.safeCopyItem(at: match.url, to: URL(fileURLWithPath: R.Path.Data.appendingPathComponent(match.fileName)), shouldReplace: true)
+                                path = R.Path.Data.appendingPathComponent(match.fileName)
                             }
+                            try BIOSItem.copy(at: match.url, to: URL(fileURLWithPath: path))
+                            return true
+                        } catch {
+                            Log.debug("BIOS import failed: \(error)")
+                            copyErrors.append(R.string.localizable.filesImporterErrorBadCopy(match.fileName))
+                            return false
                         }
                     }
                     DispatchQueue.main.async { [weak self] in
                         guard let self else { return }
                         UIView.hideLoading()
                         if matchs.count > 0 || mameMatchs.count > 0 {
-                            UIView.makeToast(message: R.string.localizable.biosImportSuccess((matchs+mameMatchs).reduce("") { $0 + $1.fileName + "\n" }))
+                            let message = R.string.localizable.biosImportSuccess((matchs+mameMatchs).reduce("") { $0 + $1.fileName + "\n" })
+                            UIView.makeToast(message: ([message] + copyErrors).joined(separator: "\n"))
                             
                             self.reloadImportState(gameType: gameType, updateViews: true)
 #if os(iOS) && (SIDE_LOAD_WATCH || !SIDE_LOAD)
@@ -543,7 +530,7 @@ class BIOSSelectionView: BaseView {
                             }
                             
                         } else {
-                            UIView.makeToast(message: R.string.localizable.biosImportFailed())
+                            UIView.makeToast(message: copyErrors.isEmpty ? R.string.localizable.biosImportFailed() : copyErrors.joined(separator: "\n"))
                         }
                         
                         if !import3DSNandSuccess {
@@ -597,7 +584,7 @@ class BIOSSelectionView: BaseView {
                             imported = ["keys.bin", "nand.bin"]
                         } else if let keys {
                             for path in [R.Path.BIOS, R.Path.System] {
-                                try FileManager.safeCopyItem(at: keys, to: URL(fileURLWithPath: path).appendingPathComponent("keys.bin"), shouldReplace: true)
+                                try BIOSItem.copy(at: keys, to: URL(fileURLWithPath: path).appendingPathComponent("keys.bin"))
                             }
                             imported = ["keys.bin"]
                         }
