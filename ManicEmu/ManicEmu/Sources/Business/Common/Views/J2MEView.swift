@@ -173,7 +173,7 @@ struct J2MEManifest {
     
     /// Read manifest from a JAR file at the given path (no WebView needed)
     static func read(from jarPath: String) -> J2MEManifest? {
-        guard let archive = Archive(url: URL(fileURLWithPath: jarPath), accessMode: .read) else {
+        guard let archive = try? Archive(url: URL(fileURLWithPath: jarPath), accessMode: .read, pathEncoding: nil) else {
             return nil
         }
         guard let entry = archive["META-INF/MANIFEST.MF"] else {

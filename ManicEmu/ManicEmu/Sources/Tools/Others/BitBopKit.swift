@@ -240,10 +240,6 @@ struct BitBopKit {
     
     /// Brings BitBop forward. Does not copy a ROM and does not open `bitbop://import`.
     static func openBitBop() {
-        guard UIApplication.shared.canOpenURL(openURL) else {
-            UIApplication.shared.open(R.URLs.BitBopStoreUrl)
-            return
-        }
         UIApplication.shared.open(openURL, options: [:]) { success in
             guard !success else { return }
             DispatchQueue.main.async {

@@ -203,13 +203,22 @@ final class StikJITHostCoordinator {
         }
     }
 
-    @discardableResult
-    func openExternalDebugger() -> Bool {
-        guard UIApplication.shared.canOpenURL(R.URLs.EnableJITUrl) else {
-            return false
+    func openExternalDebugger(completion: ((Bool) -> Void)? = nil) {
+        guard let bundleID = Bundle.main.bundleIdentifier else {
+            completion?(false)
+            return
         }
-        UIApplication.shared.open(R.URLs.EnableJITUrl)
-        return true
+        let url = R.URLs.EnableJITUrl(scheme: "stikdebug", bundleID: bundleID, pid: getpid(), needsScript: ProcessInfo.processInfo.hasTXM)
+        UIApplication.shared.open(url, options: [:]) { success in
+            if success {
+                completion?(true)
+            } else {
+                let legacyURL = R.URLs.EnableJITUrl(scheme: "stikjit", bundleID: bundleID, pid: nil, needsScript: true)
+                UIApplication.shared.open(legacyURL, options: [:]) { success in
+                    completion?(success)
+                }
+            }
+        }
     }
 
     // MARK: - Private
@@ -247,10 +256,13 @@ final class StikJITHostCoordinator {
                 completion(true, nil)
                 return
             }
-            if openExternalDebugger() {
-                return
+            openExternalDebugger { success in
+                if success {
+                    self.waitForReadiness(needsExternalDebugger: ProcessInfo.processInfo.hasTXM, completion: completion)
+                } else {
+                    completion(false, R.string.localizable.notInstall("StikDebug"))
+                }
             }
-            completion(false, R.string.localizable.notInstall("StikDebug"))
             return
         }
 
@@ -442,8 +454,11 @@ final class StikJITHostCoordinator {
         }
     }
 
-    private func waitForReadiness(completion: @escaping (Bool, String?) -> Void) {
-        if LibretroCore.jitAvailable() {
+    private func waitForReadiness(needsExternalDebugger: Bool = false, completion: @escaping (Bool, String?) -> Void) {
+        func isReady() -> Bool {
+            LibretroCore.jitAvailable() && (!needsExternalDebugger || EntitlementChecker.isCurrentlyTraced)
+        }
+        if isReady() {
             completion(true, nil)
             return
         }
@@ -451,7 +466,7 @@ final class StikJITHostCoordinator {
         readinessPoll?.invalidate()
         let deadline = Date().addingTimeInterval(readinessTimeout)
         readinessPoll = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] timer in
-            if LibretroCore.jitAvailable() {
+            if isReady() {
                 timer.invalidate()
                 self?.readinessPoll = nil
                 completion(true, nil)

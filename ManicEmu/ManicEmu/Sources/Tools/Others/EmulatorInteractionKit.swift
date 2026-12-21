@@ -89,84 +89,75 @@ struct EmulatorInteractionKit {
         }
     }
     
-    static func isInstalled(type: EmulatorType) -> Bool {
+    static func startGame(type: EmulatorType, id: String) {
+        let url: URL
         switch type {
         case .meloNX:
-            return UIApplication.shared.canOpenURL(R.URLs.FetchMeloNXGames)
+            url = R.URLs.MeloNXGameLaunch(gameId: id)
         case .xeniOS:
-            return UIApplication.shared.canOpenURL(R.URLs.FetchXeniOSGames)
+            url = R.URLs.XeniOSGameLaunch(gameId: id)
         case .dukeX:
-            return UIApplication.shared.canOpenURL(R.URLs.FetchDukeXGames)
+            url = R.URLs.DukeXGameLaunch(gameId: id)
         case .armsx2:
-            return UIApplication.shared.canOpenURL(R.URLs.FetchARMSX2Games)
-                || UIApplication.shared.canOpenURL(URL(string: "\(R.Strings.ARMSX2Scheme)-ios://library")!)
-                || UIApplication.shared.canOpenURL(URL(string: "\(R.Strings.ARMSX2Scheme)ios://library")!)
+            url = R.URLs.ARMSX2GameLaunch(gameId: id)
         case .melocafe:
-            return UIApplication.shared.canOpenURL(R.URLs.FetchMeloCafeGames)
+            url = R.URLs.MeloCafeGameLaunch(gameId: id)
         }
-    }
-    
-    static func startGame(type: EmulatorType, id: String) {
-        if isInstalled(type: type) {
-            switch type {
-            case .meloNX:
-                UIApplication.shared.open(R.URLs.MeloNXGameLaunch(gameId: id))
-            case .xeniOS:
-                UIApplication.shared.open(R.URLs.XeniOSGameLaunch(gameId: id))
-            case .dukeX:
-                UIApplication.shared.open(R.URLs.DukeXGameLaunch(gameId: id))
-            case .armsx2:
-                UIApplication.shared.open(R.URLs.ARMSX2GameLaunch(gameId: id))
-            case .melocafe:
-                UIApplication.shared.open(R.URLs.MeloCafeGameLaunch(gameId: id))
-            }
-        } else {
-            DispatchQueue.main.asyncAfter(delay: 0.35) {
-                switch type {
-                case .meloNX:
-                    UIView.makeToast(message: R.string.localizable.notInstallMeloNX())
-                case .xeniOS:
-                    UIView.makeToast(message: R.string.localizable.notInstall("XeniOS"))
-                case .dukeX:
-                    UIView.makeToast(message: R.string.localizable.notInstall("DukeX"))
-                case .armsx2:
-                    UIView.makeToast(message: R.string.localizable.notInstall("ARMSX2"))
-                case .melocafe:
-                    UIView.makeToast(message: R.string.localizable.notInstall("MeloCafe"))
-                }
-            }
-        }
+        openEmulatorURL(url, type: type, failureDelay: 0.35)
     }
     
     static func fetchGames(type: EmulatorType) {
-        if isInstalled(type: type) {
-            switch type {
-            case .meloNX:
-                UIApplication.shared.open(R.URLs.FetchMeloNXGames)
-            case .xeniOS:
-                UIApplication.shared.open(R.URLs.FetchXeniOSGames)
-            case .dukeX:
-                UIApplication.shared.open(R.URLs.FetchDukeXGames)
-            case .armsx2:
-                UIApplication.shared.open(R.URLs.FetchARMSX2Games)
-            case .melocafe:
-                UIApplication.shared.open(R.URLs.FetchMeloCafeGames)
-            }
-            
-        } else {
-            switch type {
-            case .meloNX:
-                UIView.makeToast(message: R.string.localizable.notInstallMeloNX())
-            case .xeniOS:
-                UIView.makeToast(message: R.string.localizable.notInstall("XeniOS"))
-            case .dukeX:
-                UIView.makeToast(message: R.string.localizable.notInstall("DukeX"))
-            case .armsx2:
-                UIView.makeToast(message: R.string.localizable.notInstall("ARMSX2"))
-            case .melocafe:
-                UIView.makeToast(message: R.string.localizable.notInstall("MeloCafe"))
+        let url: URL
+        switch type {
+        case .meloNX:
+            url = R.URLs.FetchMeloNXGames
+        case .xeniOS:
+            url = R.URLs.FetchXeniOSGames
+        case .dukeX:
+            url = R.URLs.FetchDukeXGames
+        case .armsx2:
+            url = R.URLs.FetchARMSX2Games
+        case .melocafe:
+            url = R.URLs.FetchMeloCafeGames
+        }
+        openEmulatorURL(url, type: type)
+    }
+    
+    private static func openEmulatorURL(_ url: URL, type: EmulatorType, failureDelay: TimeInterval = 0) {
+        var urls = [url]
+        if type == .armsx2, var components = URLComponents(url: url, resolvingAgainstBaseURL: false) {
+            for scheme in ["armsx2-ios", "armsx2ios"] {
+                components.scheme = scheme
+                if let alternate = components.url {
+                    urls.append(alternate)
+                }
             }
         }
+
+        func openNext(at index: Int) {
+            UIApplication.shared.open(urls[index], options: [:]) { success in
+                guard !success else { return }
+                if index + 1 < urls.count {
+                    openNext(at: index + 1)
+                    return
+                }
+                DispatchQueue.main.asyncAfter(delay: failureDelay) {
+                    switch type {
+                    case .meloNX:
+                        UIView.makeToast(message: R.string.localizable.notInstallMeloNX())
+                    case .xeniOS:
+                        UIView.makeToast(message: R.string.localizable.notInstall("XeniOS"))
+                    case .dukeX:
+                        UIView.makeToast(message: R.string.localizable.notInstall("DukeX"))
+                    case .armsx2:
+                        UIView.makeToast(message: R.string.localizable.notInstall("ARMSX2"))
+                    case .melocafe:
+                        UIView.makeToast(message: R.string.localizable.notInstall("MeloCafe"))
+                    }
+                }
+            }
+        }
+        openNext(at: 0)
     }
     
     static func processGames(type: EmulatorType, callbackUrl: URL) {

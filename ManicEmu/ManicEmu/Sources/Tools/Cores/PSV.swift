@@ -851,7 +851,7 @@ extension PSVEmulatorBridge {
         if FileManager.default.fileExists(atPath: destination.path) {
             try FileManager.default.removeItem(at: destination)
         }
-        guard let archive = ZIPFoundation.Archive(url: destination, accessMode: .create) else { throw PSVContentError.io }
+        guard let archive = try? ZIPFoundation.Archive(url: destination, accessMode: .create, pathEncoding: nil) else { throw PSVContentError.io }
         guard let enumerator = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: [.isRegularFileKey]) else { throw PSVContentError.io }
         for case let file as URL in enumerator {
             guard (try? file.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true else { continue }
@@ -875,7 +875,7 @@ extension PSVEmulatorBridge {
         } else {
             let unpacked = staging.appendingPathComponent("unpacked", isDirectory: true)
             try FileManager.default.createDirectory(at: unpacked, withIntermediateDirectories: true)
-            guard let archive = ZIPFoundation.Archive(url: url, accessMode: .read) else { throw PSVContentError.invalidPackage }
+            guard let archive = try? ZIPFoundation.Archive(url: url, accessMode: .read, pathEncoding: nil) else { throw PSVContentError.invalidPackage }
             var packed: [(entry: ZIPFoundation.Entry, path: String)] = []
             for entry in archive {
                 let name = normalizedSaveEntryPath(entry.path)
@@ -947,7 +947,7 @@ private extension PSVEmulatorBridge {
         let zipURL = FileManager.default.temporaryDirectory.appendingPathComponent("vita3k-patches-\(UUID().uuidString).zip")
         try data.write(to: zipURL)
         defer { try? FileManager.default.removeItem(at: zipURL) }
-        guard let archive = ZIPFoundation.Archive(url: zipURL, accessMode: .read) else { throw PSVContentError.invalidPackage }
+        guard let archive = try? ZIPFoundation.Archive(url: zipURL, accessMode: .read, pathEncoding: nil) else { throw PSVContentError.invalidPackage }
         
         var xml: Data?
         var cheatEntries: [ZIPFoundation.Entry] = []
@@ -1087,7 +1087,7 @@ private extension PSVEmulatorBridge {
     }
     
     static func copyModArchive(_ url: URL, titleID: String, to target: URL) throws -> Int {
-        guard let archive = ZIPFoundation.Archive(url: url, accessMode: .read) else { throw PSVContentError.invalidPackage }
+        guard let archive = try? ZIPFoundation.Archive(url: url, accessMode: .read, pathEncoding: nil) else { throw PSVContentError.invalidPackage }
         let staging = FileManager.default.temporaryDirectory.appendingPathComponent("psv-mod-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: staging) }

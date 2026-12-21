@@ -369,7 +369,7 @@ extension UIView {
     }
     
     func asImage() -> UIImage {
-        let format = UIGraphicsImageRendererFormat.default()
+        let format = UIGraphicsImageRendererFormat()
         format.scale = traitCollection.displayScale
         format.opaque = isOpaque
         

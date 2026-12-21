@@ -2188,7 +2188,7 @@ extension FilesImporter {
 
     /// Archive entry names are not compressed. `addcont` is DLC; a `gp` param.sfo is an update.
     private static func psvArchiveSupplementKind(at url: URL) -> PSVSupplement? {
-        guard let archive = ZIPFoundation.Archive(url: url, accessMode: .read) else { return nil }
+        guard let archive = try? ZIPFoundation.Archive(url: url, accessMode: .read, pathEncoding: nil) else { return nil }
         var sawAddcont = false
         var paramSFO: ZIPFoundation.Entry?
         for entry in archive {

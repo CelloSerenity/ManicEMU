@@ -182,7 +182,7 @@ class FlexItemView: UIView {
     }
     
     private static func loadImage(from skinURL: URL, name: String, targetSize: CGSize) -> UIImage? {
-        guard let archive = Archive(url: skinURL, accessMode: .read),
+        guard let archive = try? Archive(url: skinURL, accessMode: .read, pathEncoding: nil),
               let entry = archive[name] else { return nil }
         
         var data = Data()

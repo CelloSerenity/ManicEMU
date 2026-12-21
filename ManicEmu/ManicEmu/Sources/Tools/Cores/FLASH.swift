@@ -905,7 +905,7 @@ enum FLASHCover {
         }
         let ratio = maxCoverSide / longest
         let size = CGSize(width: pixelWidth * ratio / image.scale, height: pixelHeight * ratio / image.scale)
-        let format = UIGraphicsImageRendererFormat.default()
+        let format = UIGraphicsImageRendererFormat()
         format.scale = 1
         format.opaque = true
         let rendered = UIGraphicsImageRenderer(size: size, format: format).image { _ in

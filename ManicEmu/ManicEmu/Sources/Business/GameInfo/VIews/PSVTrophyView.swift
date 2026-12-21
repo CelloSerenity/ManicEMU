@@ -102,7 +102,7 @@ class PSVTrophyView: BaseView {
     private func presented(_ image: UIImage?, locked: Bool) -> UIImage? {
         guard let image else { return nil }
         guard locked else { return image }
-        let format = UIGraphicsImageRendererFormat.default()
+        let format = UIGraphicsImageRendererFormat()
         format.opaque = false
         format.scale = image.scale
         return UIGraphicsImageRenderer(size: image.size, format: format).image { _ in

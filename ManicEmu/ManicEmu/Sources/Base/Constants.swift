@@ -1418,7 +1418,19 @@ extension _R {
         /// `melocafe://game?id=` matches `GamesManager.handleDeepLink` (`UInt64` title id).
         static func MeloCafeGameLaunch(gameId: String) -> URL { URL(string: "\(R.Strings.MeloCafeScheme)://game?id=\(gameId)")! }
 #if SIDE_LOAD
-        static let EnableJITUrl = URL(string: "stikjit://enable-jit?bundle-id=com.aoshuang.manicemu&script-name=universal.js")!
+        static func EnableJITUrl(scheme: String, bundleID: String, pid: Int32?, needsScript: Bool) -> URL {
+            var components = URLComponents()
+            components.scheme = scheme
+            components.host = "enable-jit"
+            components.queryItems = [URLQueryItem(name: "bundle-id", value: bundleID)]
+            if let pid {
+                components.queryItems?.append(URLQueryItem(name: "pid", value: String(pid)))
+            }
+            if needsScript {
+                components.queryItems?.append(URLQueryItem(name: "script-name", value: "universal.js"))
+            }
+            return components.url!
+        }
 #endif
         static let Gamehacking = URL(string: "https://gamehacking.org/")!
         static func GamehackingSearch(gameType: GameType, gameName: String) -> URL? {

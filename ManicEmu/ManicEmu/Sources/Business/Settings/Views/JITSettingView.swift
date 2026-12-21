@@ -139,10 +139,10 @@ class JITSettingView: BaseView {
         }
 #else
         if row == .installSideload {
-            if UIApplication.shared.canOpenURL(R.URLs.InstallSideload) {
-                UIApplication.shared.open(R.URLs.InstallSideload)
-            } else {
-                UIApplication.shared.open(R.URLs.SideStore)
+            UIApplication.shared.open(R.URLs.InstallSideload, options: [:]) { success in
+                if !success {
+                    UIApplication.shared.open(R.URLs.SideStore)
+                }
             }
         }
 #endif
@@ -309,8 +309,10 @@ class JITSettingView: BaseView {
 
     private func enableJITTapped() {
         if StikJITManager.shared.jitLaunchMode == .externalDebugger {
-            if !StikJITHostCoordinator.shared.openExternalDebugger() {
-                UIView.makeToast(message: R.string.localizable.notInstall("StikDebug"))
+            StikJITHostCoordinator.shared.openExternalDebugger { success in
+                if !success {
+                    UIView.makeToast(message: R.string.localizable.notInstall("StikDebug"))
+                }
             }
             return
         }

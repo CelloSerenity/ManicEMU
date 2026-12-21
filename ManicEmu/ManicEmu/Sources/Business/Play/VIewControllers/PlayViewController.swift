@@ -1011,7 +1011,7 @@ class PlayViewController: GameViewController {
                 StikJITHostCoordinator.shared.reacquireAfterDetach()
             } else {
                 if #available(iOS 26.0, tvOS 26.0, *), ProcessInfo.processInfo.hasTXM {
-                    _ = StikJITHostCoordinator.shared.openExternalDebugger()
+                    StikJITHostCoordinator.shared.openExternalDebugger()
                 }
             }
         }
