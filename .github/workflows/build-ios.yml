@@ -93,9 +93,16 @@ jobs:
       - name: Package unsigned IPA
         run: |
           mkdir -p "$RUNNER_TEMP/ManicEmuPackage/Payload"
+          app="$RUNNER_TEMP/ManicEmuPackage/Payload/${{ matrix.scheme }}.app"
           ditto \
             "$RUNNER_TEMP/ManicEmuDerivedData/Build/Products/SideloadRelease-${{ matrix.sdk }}/${{ matrix.scheme }}.app" \
-            "$RUNNER_TEMP/ManicEmuPackage/Payload/${{ matrix.scheme }}.app"
+            "$app"
+          if [ '${{ matrix.sdk }}' = 'iphoneos' ]; then
+            # Refresh the prebuilt Snes9x signature for LiveContainer's guest signer.
+            framework="$app/Frameworks/snes9x.libretro.framework"
+            codesign --force --sign - --timestamp=none --pagesize 16384 "$framework"
+            codesign --verify --strict "$framework"
+          fi
           ditto -c -k --keepParent \
             "$RUNNER_TEMP/ManicEmuPackage/Payload" \
             "$RUNNER_TEMP/${{ matrix.ipa }}"
