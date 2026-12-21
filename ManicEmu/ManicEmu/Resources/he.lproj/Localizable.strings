@@ -1077,7 +1077,7 @@ PlayCase מתמקדת במעטפות iPhone איכותיות, המיוצרות �
 "JitResetDDI" = "איפוס מטמון DDI";
 "JitResetDDISuccess" = "מטמון DDI אופס בהצלחה";
 "JitRequiresiOS174" = "StikJIT המובנה דורש iOS 17.4 ואילך.";
-"JitLiveContainerUnavailable" = "StikJIT המובנה אינו זמין ב-LiveContainer.";
+"JitLiveContainerUnavailable" = "יש להשתמש בגרסה עדכנית של LiveContainer הכוללת את הרחבת LiveProcess. הפעילו את Helper Process Support בהגדרות ManicEMU בתוך LiveContainer והפעילו מחדש את היישום.";
 "JitGetTaskAllowMissing" = "בבילד זה חסר get-task-allow, ולכן מנפה שגיאות לא יכול להתחבר.";
 "JitPairingRequired" = "ייבא קובץ צימוד כדי להשתמש ב-StikJIT המובנה.";
 "JitPrepareReady" = "מוכן";

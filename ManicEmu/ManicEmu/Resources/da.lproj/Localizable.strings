@@ -1072,7 +1072,7 @@ Hvis du vil forbedre dit setup, er PlayCase et perfekt match til dette skin.";
 "JitResetDDI" = "Nulstil DDI-cache";
 "JitResetDDISuccess" = "DDI-cachen blev nulstillet";
 "JitRequiresiOS174" = "Indbygget StikJIT kræver iOS 17.4 eller nyere.";
-"JitLiveContainerUnavailable" = "Indbygget StikJIT er ikke tilgængelig i LiveContainer.";
+"JitLiveContainerUnavailable" = "Brug en opdateret version af LiveContainer med LiveProcess-udvidelsen. Aktivér Helper Process Support i ManicEMU-indstillingerne i LiveContainer, og genstart appen.";
 "JitGetTaskAllowMissing" = "Denne build mangler get-task-allow, så en debugger kan ikke tilknyttes.";
 "JitPairingRequired" = "Importer en parringsfil for at bruge indbygget StikJIT.";
 "JitPrepareReady" = "Klar";

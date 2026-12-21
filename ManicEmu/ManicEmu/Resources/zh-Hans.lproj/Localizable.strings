@@ -1094,7 +1094,7 @@
 "JitResetDDI" = "重置 DDI 缓存";
 "JitResetDDISuccess" = "DDI 缓存重置成功";
 "JitRequiresiOS174" = "内置 StikJIT 需要 iOS 17.4 或更高版本。";
-"JitLiveContainerUnavailable" = "在 LiveContainer 中无法使用内置 StikJIT。";
+"JitLiveContainerUnavailable" = "请使用包含 LiveProcess 扩展的最新 LiveContainer 版本。在 LiveContainer 的 ManicEMU 设置中启用 Helper Process Support，然后重新启动应用。";
 "JitGetTaskAllowMissing" = "此构建缺少 get-task-allow，调试器无法附加。";
 "JitPairingRequired" = "请导入配对文件以使用内置 StikJIT。";
 "JitPrepareReady" = "已就绪";

@@ -45,14 +45,33 @@ final class StikJITManager: NSObject {
     }
 
     var isBuiltInAvailable: Bool {
-        if isRunningInLiveContainer {
-            return false
-        }
-        return showsMethodPicker
+        showsMethodPicker && (!isRunningInLiveContainer || liveContainerHelperProcessesEnabled)
     }
 
     var isRunningInLiveContainer: Bool {
         getenv("LC_HOME_PATH") != nil
+    }
+
+    private var liveContainerHelperProcessesEnabled: Bool {
+        if NSClassFromString("LCLivePlugIn") == nil {
+            guard NSClassFromString("LCGuestExtension") != nil else { return false }
+            // Older LiveContainer versions only install helper hooks in the main process.
+            let selector = NSSelectorFromString("isLiveProcess")
+            guard let method = class_getClassMethod(UserDefaults.self, selector) else { return false }
+            typealias IsLiveProcess = @convention(c) (AnyClass, Selector) -> Bool
+            let isLiveProcess = unsafeBitCast(method_getImplementation(method), to: IsLiveProcess.self)
+            guard !isLiveProcess(UserDefaults.self, selector) else { return false }
+        }
+
+        // Read the configuration LiveContainer loaded when installing its extension hooks.
+        let selector = NSSelectorFromString("guestAppInfo")
+        guard let method = class_getClassMethod(UserDefaults.self, selector) else {
+            return false
+        }
+        typealias GuestAppInfo = @convention(c) (AnyClass, Selector) -> NSDictionary?
+        let guestAppInfo = unsafeBitCast(method_getImplementation(method), to: GuestAppInfo.self)
+        guard let info = guestAppInfo(UserDefaults.self, selector) else { return false }
+        return info["helperProcessesSupport"] as? Bool == true
     }
 
     var jitLaunchMode: JITLaunchMode {

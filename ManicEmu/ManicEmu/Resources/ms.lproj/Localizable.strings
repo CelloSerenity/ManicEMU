@@ -1048,7 +1048,7 @@ Jika anda ingin meningkatkan persediaan anda, PlayCase adalah padanan sempurna u
 "JitResetDDI" = "Tetapkan Semula Cache DDI";
 "JitResetDDISuccess" = "Cache DDI berjaya ditetapkan semula";
 "JitRequiresiOS174" = "StikJIT terbina dalam memerlukan iOS 17.4 atau lebih baharu.";
-"JitLiveContainerUnavailable" = "StikJIT terbina dalam tidak tersedia dalam LiveContainer.";
+"JitLiveContainerUnavailable" = "Gunakan versi terkini LiveContainer dengan sambungan LiveProcess. Dayakan Helper Process Support dalam tetapan ManicEMU di LiveContainer dan lancarkan semula aplikasi.";
 "JitGetTaskAllowMissing" = "Binaan ini tiada get-task-allow, jadi debugger tidak dapat dilampirkan.";
 "JitPairingRequired" = "Import fail pasangan untuk menggunakan StikJIT terbina dalam.";
 "JitPrepareReady" = "Sedia";

@@ -1074,7 +1074,7 @@ Kurulumunuzu bir üst seviyeye taşımak istiyorsanız, PlayCase bu kaplama içi
 "JitResetDDI" = "DDI Önbelleğini Sıfırla";
 "JitResetDDISuccess" = "DDI önbelleği başarıyla sıfırlandı";
 "JitRequiresiOS174" = "Yerleşik StikJIT, iOS 17.4 veya üzerini gerektirir.";
-"JitLiveContainerUnavailable" = "Yerleşik StikJIT, LiveContainer’da kullanılamaz.";
+"JitLiveContainerUnavailable" = "LiveProcess uzantısı içeren güncel bir LiveContainer sürümü kullanın. LiveContainer içindeki ManicEMU ayarlarında Helper Process Support seçeneğini etkinleştirin ve uygulamayı yeniden başlatın.";
 "JitGetTaskAllowMissing" = "Bu yapıda get-task-allow yok, bu yüzden hata ayıklayıcı bağlanamaz.";
 "JitPairingRequired" = "Yerleşik StikJIT kullanmak için bir eşleme dosyası içe aktarın.";
 "JitPrepareReady" = "Hazır";

@@ -1077,7 +1077,7 @@ Jos haluat parantaa kokoonpanoasi, PlayCase on täydellinen lisä tälle skinill
 "JitResetDDI" = "Nollaa DDI-välimuisti";
 "JitResetDDISuccess" = "DDI-välimuisti nollattiin onnistuneesti";
 "JitRequiresiOS174" = "Sisäänrakennettu StikJIT vaatii iOS 17.4:n tai uudemman.";
-"JitLiveContainerUnavailable" = "Sisäänrakennettu StikJIT ei ole käytettävissä LiveContainerissa.";
+"JitLiveContainerUnavailable" = "Käytä ajan tasalla olevaa LiveContainer-versiota, jossa on LiveProcess-laajennus. Ota Helper Process Support käyttöön ManicEMU:n LiveContainer-asetuksissa ja käynnistä sovellus uudelleen.";
 "JitGetTaskAllowMissing" = "Tästä käännöksestä puuttuu get-task-allow, joten virheenkorjaajaa ei voi liittää.";
 "JitPairingRequired" = "Tuo pariliitostiedosto käyttääksesi sisäänrakennettua StikJIT:iä.";
 "JitPrepareReady" = "Valmis";

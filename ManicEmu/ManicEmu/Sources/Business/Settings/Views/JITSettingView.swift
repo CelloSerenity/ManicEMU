@@ -292,15 +292,13 @@ class JITSettingView: BaseView {
         ) { [weak self] index in
             guard let index else { return }
             let mode: JITLaunchMode = index == 0 ? .builtInDebugger : .externalDebugger
-            if mode == .builtInDebugger {
+            if mode == .builtInDebugger, !StikJITManager.shared.isBuiltInAvailable {
                 if StikJITManager.shared.isRunningInLiveContainer {
                     UIView.makeToast(message: R.string.localizable.jitLiveContainerUnavailable())
-                    return
-                }
-                if !StikJITManager.shared.isBuiltInAvailable {
+                } else {
                     UIView.makeToast(message: R.string.localizable.jitRequiresiOS174())
-                    return
                 }
+                return
             }
             StikJITManager.shared.jitLaunchMode = mode
             self?.reloadList()

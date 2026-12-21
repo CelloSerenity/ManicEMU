@@ -1074,7 +1074,7 @@ Ako želite unaprijediti svoju postavu, PlayCase je savršen dodatak ovom skinu.
 "JitResetDDI" = "Resetiraj predmemoriju DDI";
 "JitResetDDISuccess" = "Predmemorija DDI uspješno resetirana";
 "JitRequiresiOS174" = "Ugrađeni StikJIT zahtijeva iOS 17.4 ili noviji.";
-"JitLiveContainerUnavailable" = "Ugrađeni StikJIT nije dostupan u LiveContainer.";
+"JitLiveContainerUnavailable" = "Upotrijebite ažuriranu verziju LiveContainera s proširenjem LiveProcess. Uključite Helper Process Support u postavkama ManicEMU-a u LiveContaineru i ponovno pokrenite aplikaciju.";
 "JitGetTaskAllowMissing" = "Ovoj verziji nedostaje get-task-allow, pa se debugger ne može spojiti.";
 "JitPairingRequired" = "Uvezite datoteku uparivanja da biste koristili ugrađeni StikJIT.";
 "JitPrepareReady" = "Spremno";

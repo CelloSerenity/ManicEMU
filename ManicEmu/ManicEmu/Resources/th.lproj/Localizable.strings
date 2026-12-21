@@ -1064,7 +1064,7 @@ PlayCase มุ่งเน้นที่เคส iPhone คุณภาพส
 "JitResetDDI" = "รีเซ็ตแคช DDI";
 "JitResetDDISuccess" = "รีเซ็ตแคช DDI สำเร็จ";
 "JitRequiresiOS174" = "StikJIT ในตัวต้องใช้ iOS 17.4 ขึ้นไป";
-"JitLiveContainerUnavailable" = "ใช้ StikJIT ในตัวใน LiveContainer ไม่ได้";
+"JitLiveContainerUnavailable" = "ใช้ LiveContainer เวอร์ชันล่าสุดที่มีส่วนขยาย LiveProcess เปิด Helper Process Support ในการตั้งค่า ManicEMU ภายใน LiveContainer แล้วเปิดแอปใหม่";
 "JitGetTaskAllowMissing" = "บิลด์นี้ไม่มี get-task-allow จึงต่อดีบักเกอร์ไม่ได้";
 "JitPairingRequired" = "นำเข้าไฟล์จับคู่เพื่อใช้ StikJIT ในตัว";
 "JitPrepareReady" = "พร้อม";

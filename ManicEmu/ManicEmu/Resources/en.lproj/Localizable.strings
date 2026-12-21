@@ -1104,7 +1104,7 @@ Press the controller button to complete mapping...";
 "JitResetDDI" = "Reset DDI Cache";
 "JitResetDDISuccess" = "DDI cache reset successfully";
 "JitRequiresiOS174" = "Built-in StikJIT requires iOS 17.4 or later.";
-"JitLiveContainerUnavailable" = "Built-in StikJIT is unavailable in LiveContainer.";
+"JitLiveContainerUnavailable" = "Use an up-to-date version of LiveContainer with the LiveProcess extension. Enable Helper Process Support in ManicEMU’s LiveContainer settings and relaunch the app.";
 "JitGetTaskAllowMissing" = "This build is missing get-task-allow, so a debugger cannot attach.";
 "JitPairingRequired" = "Import a pairing file to use built-in StikJIT.";
 "JitPrepareReady" = "Ready";

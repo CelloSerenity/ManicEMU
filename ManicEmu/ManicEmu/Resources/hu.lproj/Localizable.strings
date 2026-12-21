@@ -1075,7 +1075,7 @@ Ha fejleszteni szeretnéd a beállításod, a PlayCase tökéletes kiegészítő
 "JitResetDDI" = "DDI-gyorsítótár visszaállítása";
 "JitResetDDISuccess" = "A DDI-gyorsítótár sikeresen visszaállítva";
 "JitRequiresiOS174" = "A beépített StikJIT iOS 17.4 vagy újabb rendszert igényel.";
-"JitLiveContainerUnavailable" = "A beépített StikJIT nem érhető el LiveContainerben.";
+"JitLiveContainerUnavailable" = "Használj naprakész LiveContainer-verziót a LiveProcess-bővítménnyel. A LiveContainer ManicEMU-beállításaiban kapcsold be a Helper Process Support lehetőséget, majd indítsd újra az alkalmazást.";
 "JitGetTaskAllowMissing" = "Ebben a buildben hiányzik a get-task-allow, ezért a hibakereső nem tud csatlakozni.";
 "JitPairingRequired" = "Importáljon párosítási fájlt a beépített StikJIT használatához.";
 "JitPrepareReady" = "Kész";

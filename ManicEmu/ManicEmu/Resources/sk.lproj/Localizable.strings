@@ -1075,7 +1075,7 @@ Ak chcete vylepšiť svoje nastavenie, PlayCase je perfektným doplnkom tohto sk
 "JitResetDDI" = "Resetovať vyrovnávaciu pamäť DDI";
 "JitResetDDISuccess" = "Vyrovnávacia pamäť DDI bola úspešne resetovaná";
 "JitRequiresiOS174" = "Vestavaný StikJIT vyžaduje iOS 17.4 alebo novší.";
-"JitLiveContainerUnavailable" = "Vestavaný StikJIT nie je v LiveContainer dostupný.";
+"JitLiveContainerUnavailable" = "Použite aktuálnu verziu LiveContainer s rozšírením LiveProcess. V nastaveniach ManicEMU v LiveContainer zapnite Helper Process Support a znova spustite aplikáciu.";
 "JitGetTaskAllowMissing" = "V tomto zostavení chýba get-task-allow, preto sa debugger nemôže pripojiť.";
 "JitPairingRequired" = "Importujte súbor párovania, aby ste mohli použiť vestavaný StikJIT.";
 "JitPrepareReady" = "Pripravené";

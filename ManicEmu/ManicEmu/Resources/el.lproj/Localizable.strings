@@ -1077,7 +1077,7 @@
 "JitResetDDI" = "Επαναφορά Cache DDI";
 "JitResetDDISuccess" = "Η cache DDI επαναφέρθηκε επιτυχώς";
 "JitRequiresiOS174" = "Το ενσωματωμένο StikJIT απαιτεί iOS 17.4 ή νεότερο.";
-"JitLiveContainerUnavailable" = "Το ενσωματωμένο StikJIT δεν είναι διαθέσιμο στο LiveContainer.";
+"JitLiveContainerUnavailable" = "Χρησιμοποιήστε μια ενημερωμένη έκδοση του LiveContainer με την επέκταση LiveProcess. Ενεργοποιήστε το Helper Process Support στις ρυθμίσεις του ManicEMU στο LiveContainer και επανεκκινήστε την εφαρμογή.";
 "JitGetTaskAllowMissing" = "Αυτή η έκδοση δεν έχει get-task-allow, οπότε ο αποσφαλματωτής δεν μπορεί να συνδεθεί.";
 "JitPairingRequired" = "Εισαγάγετε αρχείο σύζευξης για χρήση του ενσωματωμένου StikJIT.";
 "JitPrepareReady" = "Έτοιμο";

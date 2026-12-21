@@ -1069,7 +1069,7 @@ Pokud chcete vylepšit své nastavení, PlayCase je perfektním doplňkem tohoto
 "JitResetDDI" = "Resetovat cache DDI";
 "JitResetDDISuccess" = "Cache DDI úspěšně resetována";
 "JitRequiresiOS174" = "Vestavěný StikJIT vyžaduje iOS 17.4 nebo novější.";
-"JitLiveContainerUnavailable" = "Vestavěný StikJIT není v LiveContainer dostupný.";
+"JitLiveContainerUnavailable" = "Použijte aktuální verzi LiveContainer s rozšířením LiveProcess. V nastavení ManicEMU v LiveContainer zapněte Helper Process Support a aplikaci znovu spusťte.";
 "JitGetTaskAllowMissing" = "V tomto sestavení chybí get-task-allow, proto se debugger nemůže připojit.";
 "JitPairingRequired" = "Importujte soubor párování, abyste mohli použít vestavěný StikJIT.";
 "JitPrepareReady" = "Připraveno";

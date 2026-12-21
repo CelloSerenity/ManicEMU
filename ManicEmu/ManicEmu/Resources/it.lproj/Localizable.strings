@@ -1078,7 +1078,7 @@ Se vuoi migliorare il tuo setup, PlayCase è l’abbinamento perfetto per questa
 "JitResetDDI" = "Reimposta cache DDI";
 "JitResetDDISuccess" = "Cache DDI reimpostata con successo";
 "JitRequiresiOS174" = "Lo StikJIT integrato richiede iOS 17.4 o versioni successive.";
-"JitLiveContainerUnavailable" = "Lo StikJIT integrato non è disponibile in LiveContainer.";
+"JitLiveContainerUnavailable" = "Usa una versione aggiornata di LiveContainer con l’estensione LiveProcess. Attiva Helper Process Support nelle impostazioni di ManicEMU in LiveContainer e riavvia l’app.";
 "JitGetTaskAllowMissing" = "Questa build non include get-task-allow, quindi un debugger non può collegarsi.";
 "JitPairingRequired" = "Importa un file di pairing per usare lo StikJIT integrato.";
 "JitPrepareReady" = "Pronto";

@@ -1076,7 +1076,7 @@ PlayCase हाई-क्वालिटी iPhone केसों पर के
 "JitResetDDI" = "DDI कैश रीसेट करें";
 "JitResetDDISuccess" = "DDI कैश सफलतापूर्वक रीसेट हुआ";
 "JitRequiresiOS174" = "बिल्ट-इन StikJIT के लिए iOS 17.4 या बाद का वर्जन चाहिए।";
-"JitLiveContainerUnavailable" = "LiveContainer में बिल्ट-इन StikJIT उपलब्ध नहीं है।";
+"JitLiveContainerUnavailable" = "LiveProcess एक्सटेंशन सहित LiveContainer का नवीनतम संस्करण इस्तेमाल करें। LiveContainer में ManicEMU की सेटिंग में Helper Process Support चालू करें और ऐप फिर से खोलें।";
 "JitGetTaskAllowMissing" = "इस बिल्ड में get-task-allow नहीं है, इसलिए डिबगर अटैच नहीं हो सकता।";
 "JitPairingRequired" = "बिल्ट-इन StikJIT इस्तेमाल करने के लिए पेयरिंग फ़ाइल इम्पोर्ट करें।";
 "JitPrepareReady" = "तैयार";

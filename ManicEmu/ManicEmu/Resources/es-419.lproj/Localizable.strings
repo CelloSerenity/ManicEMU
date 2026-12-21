@@ -1074,7 +1074,7 @@ Si quieres mejorar tu experiencia, PlayCase combina perfecto con esta funda.";
 "JitResetDDI" = "Restablecer caché DDI";
 "JitResetDDISuccess" = "Caché DDI restablecida correctamente";
 "JitRequiresiOS174" = "El StikJIT integrado requiere iOS 17.4 o posterior.";
-"JitLiveContainerUnavailable" = "El StikJIT integrado no está disponible en LiveContainer.";
+"JitLiveContainerUnavailable" = "Usa una versión actualizada de LiveContainer con la extensión LiveProcess. Activa Helper Process Support en la configuración de ManicEMU dentro de LiveContainer y reinicia la app.";
 "JitGetTaskAllowMissing" = "Esta build no incluye get-task-allow, así que un depurador no puede conectarse.";
 "JitPairingRequired" = "Importa un archivo de emparejamiento para usar el StikJIT integrado.";
 "JitPrepareReady" = "Listo";

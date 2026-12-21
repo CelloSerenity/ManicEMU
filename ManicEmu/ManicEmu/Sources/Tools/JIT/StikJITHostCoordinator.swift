@@ -137,7 +137,7 @@ final class StikJITHostCoordinator {
             completion(false, R.string.localizable.jitRequiresiOS174())
             return
         }
-        guard !StikJITManager.shared.isRunningInLiveContainer else {
+        guard StikJITManager.shared.isBuiltInAvailable else {
             completion(false, R.string.localizable.jitLiveContainerUnavailable())
             return
         }
@@ -185,6 +185,10 @@ final class StikJITHostCoordinator {
     func resetCachedDDI(completion: @escaping (Bool, String?) -> Void) {
         guard #available(iOS 17.4, tvOS 17.4, *) else {
             completion(false, R.string.localizable.jitRequiresiOS174())
+            return
+        }
+        guard StikJITManager.shared.isBuiltInAvailable else {
+            completion(false, R.string.localizable.jitLiveContainerUnavailable())
             return
         }
         startHelper { runner, finish in
@@ -354,7 +358,7 @@ final class StikJITHostCoordinator {
             completion(false, R.string.localizable.jitRequiresiOS174())
             return
         }
-        guard !StikJITManager.shared.isRunningInLiveContainer else {
+        guard StikJITManager.shared.isBuiltInAvailable else {
             completion(false, R.string.localizable.jitLiveContainerUnavailable())
             return
         }
@@ -523,7 +527,11 @@ final class StikJITHostCoordinator {
                 DispatchQueue.main.async {
                     if let error {
                         finish()
-                        failure(Self.troubleshootingHint(error.localizedDescription))
+                        var message = Self.troubleshootingHint(error.localizedDescription)
+                        if StikJITManager.shared.isRunningInLiveContainer {
+                            message += "\n\n" + R.string.localizable.jitLiveContainerUnavailable()
+                        }
+                        failure(message)
                         return
                     }
                     guard let runner else {
@@ -562,9 +570,6 @@ final class StikJITHostCoordinator {
     }
 
     private static func troubleshootingHint(_ message: String) -> String {
-        if message.contains("NSExtension creation failed") {
-            return "\(message) StikJIT currently will not work inside LiveContainer."
-        }
         if message.contains("Timed out connecting to 10.7.0.1:49152") {
             return "\(message) Make sure LocalDevVPN is connected and either a Wi-Fi network is connected or Airplane Mode is enabled."
         }

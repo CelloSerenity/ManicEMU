@@ -1047,7 +1047,7 @@
 "JitResetDDI" = "إعادة تعيين ذاكرة DDI المؤقتة";
 "JitResetDDISuccess" = "تمت إعادة تعيين ذاكرة DDI المؤقتة بنجاح";
 "JitRequiresiOS174" = "يتطلب StikJIT المضمّن نظام iOS 17.4 أو أحدث.";
-"JitLiveContainerUnavailable" = "StikJIT المضمّن غير متاح في LiveContainer.";
+"JitLiveContainerUnavailable" = "استخدم إصدارًا حديثًا من LiveContainer يتضمن امتداد LiveProcess. فعّل Helper Process Support في إعدادات ManicEMU داخل LiveContainer، ثم أعد تشغيل التطبيق.";
 "JitGetTaskAllowMissing" = "هذا البناء يفتقد get-task-allow، لذا لا يمكن إرفاق مصحح أخطاء.";
 "JitPairingRequired" = "استورد ملف اقتران لاستخدام StikJIT المضمّن.";
 "JitPrepareReady" = "جاهز";

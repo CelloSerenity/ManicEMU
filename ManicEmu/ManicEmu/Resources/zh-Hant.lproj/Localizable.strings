@@ -1080,7 +1080,7 @@ PlayCase 專注於高品質 iPhone 保護殼，設計時充分考慮了配件與
 "JitResetDDI" = "重設 DDI 快取";
 "JitResetDDISuccess" = "DDI 快取重設成功";
 "JitRequiresiOS174" = "內建 StikJIT 需要 iOS 17.4 或更高版本。";
-"JitLiveContainerUnavailable" = "在 LiveContainer 中無法使用內建 StikJIT。";
+"JitLiveContainerUnavailable" = "請使用包含 LiveProcess 擴充功能的最新 LiveContainer 版本。在 LiveContainer 的 ManicEMU 設定中啟用 Helper Process Support，然後重新啟動 App。";
 "JitGetTaskAllowMissing" = "此建置缺少 get-task-allow，除錯器無法附加。";
 "JitPairingRequired" = "請匯入配對檔以使用內建 StikJIT。";
 "JitPrepareReady" = "已就緒";

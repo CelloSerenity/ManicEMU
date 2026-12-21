@@ -1067,7 +1067,7 @@ Jika Anda ingin meningkatkan setup Anda, PlayCase adalah pasangan sempurna untuk
 "JitResetDDI" = "Reset Cache DDI";
 "JitResetDDISuccess" = "Cache DDI berhasil di-reset";
 "JitRequiresiOS174" = "StikJIT bawaan memerlukan iOS 17.4 atau lebih baru.";
-"JitLiveContainerUnavailable" = "StikJIT bawaan tidak tersedia di LiveContainer.";
+"JitLiveContainerUnavailable" = "Gunakan versi terbaru LiveContainer dengan ekstensi LiveProcess. Aktifkan Helper Process Support pada pengaturan ManicEMU di LiveContainer, lalu buka ulang aplikasi.";
 "JitGetTaskAllowMissing" = "Build ini tidak memiliki get-task-allow, jadi debugger tidak dapat menempel.";
 "JitPairingRequired" = "Impor file pairing untuk memakai StikJIT bawaan.";
 "JitPrepareReady" = "Siap";

@@ -1069,7 +1069,7 @@ PlayCase специализируется на высококачественн�
 "JitResetDDI" = "Сбросить кеш DDI";
 "JitResetDDISuccess" = "Кеш DDI успешно сброшен";
 "JitRequiresiOS174" = "Встроенный StikJIT требует iOS 17.4 или новее.";
-"JitLiveContainerUnavailable" = "Встроенный StikJIT недоступен в LiveContainer.";
+"JitLiveContainerUnavailable" = "Используйте актуальную версию LiveContainer с расширением LiveProcess. Включите Helper Process Support в настройках ManicEMU в LiveContainer и перезапустите приложение.";
 "JitGetTaskAllowMissing" = "В этой сборке нет get-task-allow, поэтому отладчик не может присоединиться.";
 "JitPairingRequired" = "Импортируйте файл сопряжения, чтобы использовать встроенный StikJIT.";
 "JitPrepareReady" = "Готово";

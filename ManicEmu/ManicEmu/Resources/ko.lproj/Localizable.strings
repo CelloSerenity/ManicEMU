@@ -1078,7 +1078,7 @@ PlayCase는 액세서리 및 스킨 호환성을 고려하여 제작된 고품�
 "JitResetDDI" = "DDI 캐시 재설정";
 "JitResetDDISuccess" = "DDI 캐시를 재설정했습니다";
 "JitRequiresiOS174" = "내장 StikJIT는 iOS 17.4 이상이 필요합니다.";
-"JitLiveContainerUnavailable" = "LiveContainer에서는 내장 StikJIT를 사용할 수 없습니다.";
+"JitLiveContainerUnavailable" = "LiveProcess 확장 프로그램이 포함된 최신 LiveContainer를 사용하세요. LiveContainer의 ManicEMU 설정에서 Helper Process Support를 활성화한 후 앱을 다시 실행하세요.";
 "JitGetTaskAllowMissing" = "이 빌드에는 get-task-allow가 없어 디버거를 연결할 수 없습니다.";
 "JitPairingRequired" = "내장 StikJIT를 사용하려면 페어링 파일을 가져오세요.";
 "JitPrepareReady" = "준비됨";

@@ -1068,7 +1068,7 @@ Nếu bạn muốn nâng cấp thiết lập của mình, PlayCase là sự kế
 "JitResetDDI" = "Đặt lại bộ nhớ đệm DDI";
 "JitResetDDISuccess" = "Đã đặt lại bộ nhớ đệm DDI thành công";
 "JitRequiresiOS174" = "StikJIT tích hợp cần iOS 17.4 trở lên.";
-"JitLiveContainerUnavailable" = "Không dùng được StikJIT tích hợp trong LiveContainer.";
+"JitLiveContainerUnavailable" = "Dùng phiên bản LiveContainer mới có tiện ích mở rộng LiveProcess. Bật Helper Process Support trong phần cài đặt ManicEMU của LiveContainer rồi mở lại ứng dụng.";
 "JitGetTaskAllowMissing" = "Bản dựng này thiếu get-task-allow nên trình gỡ lỗi không gắn được.";
 "JitPairingRequired" = "Nhập tệp ghép nối để dùng StikJIT tích hợp.";
 "JitPrepareReady" = "Sẵn sàng";
