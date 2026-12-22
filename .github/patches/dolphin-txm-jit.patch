@@ -1,0 +1,251 @@
+Dolphin libretro source: https://github.com/Daiuno/dolphin/tree/197f9c1218a0160f19b49426d3b40fa7b9d06aff
+Build using the source's iOS libretro CMake configuration with Xcode 27.1,
+CMAKE_OSX_DEPLOYMENT_TARGET=14.0 and HAVE_PIPE2=OFF.
+
+--- a/Source/Core/Common/MemoryUtil.cpp
++++ b/Source/Core/Common/MemoryUtil.cpp
+@@ -51,24 +51,6 @@
+ static std::vector<void*> s_frontend_regions;
+ #endif
+
+-#ifndef MAP_MEM_NAMED_CREATE
+-#define MAP_MEM_NAMED_CREATE 0x020000
+-#endif
+-#ifndef MAP_MEM_LEDGER_TAGGED
+-#define MAP_MEM_LEDGER_TAGGED 0x002000
+-#endif
+-#ifndef VM_LEDGER_TAG_DEFAULT
+-#define VM_LEDGER_TAG_DEFAULT 0x00000001
+-#endif
+-#ifndef VM_LEDGER_FLAG_NO_FOOTPRINT
+-#define VM_LEDGER_FLAG_NO_FOOTPRINT 0x00000001
+-#endif
+-
+-extern "C" {
+-kern_return_t mach_memory_entry_ownership(mem_entry_name_port_t mem_entry, mach_port_t owner,
+-                                          int ledger_tag, int ledger_flags)
+-    __attribute__((weak_import));
+-}
+ #endif
+
+ #ifdef IPHONEOS
+@@ -186,7 +168,7 @@
+   return major >= 14;
+ }
+
+-static bool IosDeviceHasTXM()
++bool IosDeviceHasTXM()
+ {
+   static bool checked = false;
+   static bool has_txm = false;
+@@ -230,91 +212,82 @@
+   return (size + page_size - 1) & ~(page_size - 1);
+ }
+
+-static void IosNotifyStikDebug(vm_address_t rx_addr, size_t actual_size)
++static bool IosSkipStikDebug()
+ {
+   const char* skip_brk = getenv("DOLPHIN_SKIP_BRK");
+   if (!skip_brk)
+     skip_brk = getenv("AZAHAR_SKIP_BRK");
+-  if (skip_brk && std::atoi(skip_brk) != 0)
+-    return;
+-
+-  // CMD_PREPARE_REGION then CMD_DETACH must be back-to-back so other threads
+-  // cannot raise exceptions while StikDebug is still attached.
+-  __asm__ volatile("mov x0, %0\n"
+-                   "mov x1, %1\n"
+-                   "mov x16, #1\n"
+-                   "brk #0xf00d\n"
+-                   "mov x0, #0\n"
+-                   "mov x1, #0\n"
+-                   "mov x16, #0\n"
+-                   "brk #0xf00d"
+-                   :
+-                   : "r"(rx_addr), "r"(actual_size)
+-                   : "x0", "x1", "x16");
++  return skip_brk && std::atoi(skip_brk) != 0;
++}
++
++__attribute__((noinline, optnone, naked)) static void* IosPrepareStikDebug(void*, size_t)
++{
++  __asm__("mov x16, #1\n"
++          "brk #0xf00d\n"
++          "ret\n");
++}
++
++__attribute__((noinline, optnone, naked)) static void IosDetachStikDebug()
++{
++  __asm__("mov x16, #0\n"
++          "brk #0xf00d\n"
++          "ret\n");
+ }
+
+ static IosArenaCreateResult IosCreateTxmArena(IosJitArena& arena, size_t aligned_size)
+ {
+-  memory_object_size_t memory_size = aligned_size;
+-  mach_port_t memory_entry = MACH_PORT_NULL;
+-
+-  kern_return_t ret = mach_make_memory_entry_64(
+-      mach_task_self(), &memory_size, 0,
+-      MAP_MEM_NAMED_CREATE | MAP_MEM_LEDGER_TAGGED | VM_PROT_READ | VM_PROT_WRITE | VM_PROT_EXECUTE,
+-      &memory_entry, MACH_PORT_NULL);
+-  if (ret != KERN_SUCCESS || memory_size < aligned_size)
+-  {
+-    if (memory_entry != MACH_PORT_NULL)
+-      mach_port_deallocate(mach_task_self(), memory_entry);
++  void* rx_ptr = mmap(nullptr, aligned_size, PROT_READ | PROT_EXEC, MAP_ANON | MAP_PRIVATE, -1, 0);
++  if (rx_ptr == MAP_FAILED)
+     return IosArenaCreateResult::Retry;
+-  }
+-
+-  const size_t actual_size = static_cast<size_t>(memory_size);
+-  if (mach_memory_entry_ownership != nullptr)
+-  {
+-    mach_memory_entry_ownership(memory_entry, MACH_PORT_NULL, VM_LEDGER_TAG_DEFAULT,
+-                                VM_LEDGER_FLAG_NO_FOOTPRINT);
+-  }
+-
+-  vm_address_t rx_addr = 0;
+-  ret = vm_map(mach_task_self(), &rx_addr, actual_size, 0, VM_FLAGS_ANYWHERE, memory_entry, 0,
+-               FALSE, VM_PROT_READ | VM_PROT_EXECUTE,
+-               VM_PROT_READ | VM_PROT_WRITE | VM_PROT_EXECUTE, VM_INHERIT_COPY);
+-  mach_port_deallocate(mach_task_self(), memory_entry);
+-  if (ret != KERN_SUCCESS)
+-    return IosArenaCreateResult::Retry;
+-
+-  IosNotifyStikDebug(rx_addr, actual_size);
++
++  const bool skip_brk = IosSkipStikDebug();
++  // The debugger's bulk page preparation protocol currently encodes nine address digits.
++  if (!skip_brk && reinterpret_cast<uintptr_t>(rx_ptr) + aligned_size > (uint64_t{1} << 36))
++  {
++    munmap(rx_ptr, aligned_size);
++    rx_ptr = mmap(reinterpret_cast<void*>(0x200000000ULL), aligned_size, PROT_READ | PROT_EXEC,
++                  MAP_ANON | MAP_PRIVATE, -1, 0);
++    if (rx_ptr == MAP_FAILED)
++      return IosArenaCreateResult::Retry;
++    if (reinterpret_cast<uintptr_t>(rx_ptr) + aligned_size > (uint64_t{1} << 36))
++    {
++      munmap(rx_ptr, aligned_size);
++      return IosArenaCreateResult::Retry;
++    }
++  }
++
++  arena.is_txm = true;
++  if (!skip_brk && IosPrepareStikDebug(rx_ptr, aligned_size) != rx_ptr)
++  {
++    IosDetachStikDebug();
++    munmap(rx_ptr, aligned_size);
++    arena.failed_fatal = true;
++    return IosArenaCreateResult::Fatal;
++  }
+
+   vm_address_t rw_addr = 0;
+   vm_prot_t cur_prot = 0;
+   vm_prot_t max_prot = 0;
+-  ret = vm_remap(mach_task_self(), &rw_addr, actual_size, 0, VM_FLAGS_ANYWHERE, mach_task_self(),
+-                 rx_addr, FALSE, &cur_prot, &max_prot, VM_INHERIT_NONE);
+-  if (ret != KERN_SUCCESS)
+-  {
+-    // Already prepared+detached; do not munmap or retry with another brk.
+-    arena.rx = reinterpret_cast<u8*>(rx_addr);
+-    arena.size = actual_size;
+-    arena.is_txm = true;
++  const kern_return_t ret = vm_remap(mach_task_self(), &rw_addr, aligned_size, 0, VM_FLAGS_ANYWHERE,
++                                     mach_task_self(), reinterpret_cast<vm_address_t>(rx_ptr), FALSE,
++                                     &cur_prot, &max_prot, VM_INHERIT_DEFAULT);
++  if (ret != KERN_SUCCESS ||
++      mprotect(reinterpret_cast<void*>(rw_addr), aligned_size, PROT_READ | PROT_WRITE) != 0)
++  {
++    if (ret == KERN_SUCCESS)
++      vm_deallocate(mach_task_self(), rw_addr, aligned_size);
++    if (!skip_brk)
++      IosDetachStikDebug();
++    munmap(rx_ptr, aligned_size);
+     arena.failed_fatal = true;
+     return IosArenaCreateResult::Fatal;
+   }
+
+-  if (mprotect(reinterpret_cast<void*>(rw_addr), actual_size, PROT_READ | PROT_WRITE) != 0)
+-  {
+-    vm_deallocate(mach_task_self(), rw_addr, actual_size);
+-    arena.rx = reinterpret_cast<u8*>(rx_addr);
+-    arena.size = actual_size;
+-    arena.is_txm = true;
+-    arena.failed_fatal = true;
+-    return IosArenaCreateResult::Fatal;
+-  }
+-
+-  arena.rx = reinterpret_cast<u8*>(rx_addr);
++  arena.rx = static_cast<u8*>(rx_ptr);
+   arena.rw = reinterpret_cast<u8*>(rw_addr);
+-  arena.size = actual_size;
+-  arena.is_txm = true;
++  arena.size = aligned_size;
++  if (!skip_brk)
++    IosDetachStikDebug();
+   return IosArenaCreateResult::Ok;
+ }
+
+@@ -373,6 +346,12 @@
+       return false;
+   }
+   return false;
++}
++
++bool PrepareIosJitArena()
++{
++  std::lock_guard<std::mutex> lock(s_ios_jit_arena_mutex);
++  return IosEnsureArena();
+ }
+
+ static bool IosArenaContains(const void* ptr)
+--- a/Source/Core/Common/MemoryUtil.h
++++ b/Source/Core/Common/MemoryUtil.h
+@@ -31,6 +31,8 @@
+ /// When true, iOS 26 TXM may create the dual-map arena (brk). Interpreter
+ /// stays on Legacy mmap so VertexLoader matches official libretro iOS.
+ void SetIosCpuJitEnabled(bool enabled);
++bool IosDeviceHasTXM();
++bool PrepareIosJitArena();
+ #endif
+
+ #if defined(IPHONEOS) || (defined(__APPLE__) && defined(__aarch64__) && !TARGET_OS_IPHONE)
+--- a/Source/Core/DolphinLibretro/Boot.cpp
++++ b/Source/Core/DolphinLibretro/Boot.cpp
+@@ -629,7 +629,8 @@
+     struct retro_exec_mem_alloc probe = {};
+     probe.version = 1;
+     probe.size = 0;
+-    if (Libretro::environ_cb(RETRO_ENVIRONMENT_EXEC_MEM_ALLOC, &probe))
++    const bool frontend_exec = Libretro::environ_cb(RETRO_ENVIRONMENT_EXEC_MEM_ALLOC, &probe);
++    if (frontend_exec)
+     {
+       if (probe.mode != RETRO_EXEC_MEM_MODE_UNAVAILABLE)
+         can_exec = true;
+@@ -637,6 +638,15 @@
+     else if (!Libretro::environ_cb(RETRO_ENVIRONMENT_GET_JIT_CAPABLE, &can_exec))
+     {
+       can_exec = false;
++    }
++    if (Common::IosDeviceHasTXM() && !frontend_exec)
++    {
++      if (want_cpu_jit && (!can_exec || !Common::PrepareIosJitArena()))
++      {
++        ERROR_LOG_FMT(BOOT, "Failed to prepare the iOS TXM JIT arena");
++        return false;
++      }
++      can_exec = can_exec && want_cpu_jit;
+     }
+     ApplyIosVertexLoader(can_exec);
+   }
+@@ -749,6 +759,8 @@
+                               Config::Get(Config::MAIN_CPU_CORE) == PowerPC::CPUCore::JITARM64;
+     bool can_exec = false;
+     if (!Libretro::environ_cb(RETRO_ENVIRONMENT_GET_JIT_CAPABLE, &can_exec))
++      can_exec = false;
++    if (Common::IosDeviceHasTXM() && !want_cpu_jit)
+       can_exec = false;
+     ApplyIosVertexLoader(can_exec);
+     Common::SetIosCpuJitEnabled(want_cpu_jit);
