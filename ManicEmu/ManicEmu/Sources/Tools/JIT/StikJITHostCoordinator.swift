@@ -27,8 +27,7 @@ final class StikJITHostCoordinator {
     /// NSExtension cannot be relaunched in the same turn as `_kill`.
     private var helperNeedsRelaunchDelay = false
     private var closingForRemount = false
-    /// True after this process called Built-in `enableJIT`. StikDebug-only sessions
-    /// must not remount JITEnabler when the core has already DETACH'd.
+    /// Whether a built-in debugger may still be attached to this process.
     private var builtInAttachedThisProcess = false
     private let helperRelaunchDelay: TimeInterval = 1.0
     private let untraceTimeout: TimeInterval = 2.0
@@ -42,16 +41,28 @@ final class StikJITHostCoordinator {
         case external
     }
 
-    var isBuiltInSessionLive: Bool { scriptSessionLive }
+    var isBuiltInSessionLive: Bool {
+        scriptSessionLive && EntitlementChecker.isCurrentlyTraced
+    }
+
+    var isJITReady: Bool {
+        guard LibretroCore.jitAvailable() else { return false }
+        guard ProcessInfo.processInfo.hasTXM else { return true }
+        guard EntitlementChecker.isCurrentlyTraced else {
+            builtInAttachedThisProcess = false
+            return false
+        }
+        return scriptSessionLive || (activeRunner == nil && !builtInAttachedThisProcess)
+    }
 
     /// StikDebug (or another debugger) is attached, and it is not our helper.
     var isExternallyTraced: Bool {
-        EntitlementChecker.isCurrentlyTraced && !scriptSessionLive
+        EntitlementChecker.isCurrentlyTraced && activeRunner == nil && !builtInAttachedThisProcess
     }
 
     var activeDebugger: ActiveDebugger {
-        if scriptSessionLive { return .builtIn }
-        if EntitlementChecker.isCurrentlyTraced { return .external }
+        if isBuiltInSessionLive { return .builtIn }
+        if isExternallyTraced { return .external }
         return .none
     }
 
@@ -66,19 +77,20 @@ final class StikJITHostCoordinator {
         }
     }
 
-    /// Game start: remount a TXM listening debugger if needed.
-    /// `jitAvailable()` is the JIT environment at this moment. `loadConfig` will not
-    /// enable core JIT when this is false, so do not attach here to create one.
-    /// Legacy/PPL only need `CS_DEBUGGED` (already implied by `jitOn`). TXM also
-    /// needs a live script / `P_TRACED` to handle `brk`.
-    func acquireIfNeeded(game: Game, completion: @escaping () -> Void) {
+    /// Game start: wait for an in-flight acquisition or remount a TXM debugger if needed.
+    /// Legacy/PPL only need `CS_DEBUGGED`; TXM also needs a live script to handle `brk`.
+    func acquireIfNeeded(game: Game, completion: @escaping (Bool) -> Void) {
         let jitOn = LibretroCore.jitAvailable()
-        guard jitOn, game.supportJit, game.jit, !game.safeMode else {
-            completion()
+        guard game.supportJit, game.jit, !game.safeMode, jitOn || acquireBusy else {
+            completion(true)
             return
         }
-        if !ProcessInfo.processInfo.hasTXM {
-            completion()
+        if !acquireBusy, isJITReady {
+            completion(true)
+            return
+        }
+        if !acquireBusy, !ProcessInfo.processInfo.hasTXM {
+            completion(true)
             return
         }
 
@@ -88,13 +100,12 @@ final class StikJITHostCoordinator {
             if !ok, let message {
                 UIView.makeToast(message: message)
             }
-            completion()
+            completion(ok)
         }
 
-        let debuggerListening = scriptSessionLive || EntitlementChecker.isCurrentlyTraced
-        if debuggerListening {
-            completion()
-            return
+        if acquireBusy {
+            publishAcquireProgress = true
+            showAcquireToast(R.string.localizable.enableJIT())
         }
         acquire(reason: .gameLaunch, completion: finish)
     }
@@ -112,7 +123,7 @@ final class StikJITHostCoordinator {
         guard StikJITManager.shared.jitLaunchMode == .builtInDebugger else { return }
         guard Settings.defalut.getExtraBool(key: ExtraKey.autoEnableJITOnLaunch.rawValue) ?? true else { return }
         guard StikJITManager.shared.isBuiltInAvailable, StikJITManager.shared.hasPairingFile else { return }
-        if isLaunchedUnderExternalDebugger { return }
+        if isJITReady || isExternallyTraced { return }
         acquireNow { ok, message in
             if ok {
                 UIView.makeToast(message: R.string.localizable.enableJITSuccess())
@@ -120,11 +131,6 @@ final class StikJITHostCoordinator {
                 UIView.makeToast(message: message)
             }
         }
-    }
-
-    /// True when this process was started (or attached) by a debugger before launch code ran.
-    private var isLaunchedUnderExternalDebugger: Bool {
-        EntitlementChecker.isCurrentlyTraced || LibretroCore.jitAvailable()
     }
 
     /// Game exit / cores that send CMD_DETACH: close then remount so the next launch can brk.
@@ -215,10 +221,14 @@ final class StikJITHostCoordinator {
         let url = R.URLs.EnableJITUrl(scheme: "stikdebug", bundleID: bundleID, pid: getpid(), needsScript: ProcessInfo.processInfo.hasTXM)
         UIApplication.shared.open(url, options: [:]) { success in
             if success {
+                self.builtInAttachedThisProcess = false
                 completion?(true)
             } else {
                 let legacyURL = R.URLs.EnableJITUrl(scheme: "stikjit", bundleID: bundleID, pid: nil, needsScript: true)
                 UIApplication.shared.open(legacyURL, options: [:]) { success in
+                    if success {
+                        self.builtInAttachedThisProcess = false
+                    }
                     completion?(success)
                 }
             }
@@ -255,8 +265,12 @@ final class StikJITHostCoordinator {
     private func performAcquire(reason: AcquireReason, completion: @escaping (Bool, String?) -> Void) {
         let mode = StikJITManager.shared.jitLaunchMode
 
+        if reason == .gameLaunch, isJITReady {
+            completion(true, nil)
+            return
+        }
         if mode == .externalDebugger {
-            if reason != .manual, EntitlementChecker.isCurrentlyTraced {
+            if reason != .manual, isJITReady {
                 completion(true, nil)
                 return
             }
@@ -270,18 +284,14 @@ final class StikJITHostCoordinator {
             return
         }
 
-        if reason == .gameLaunch, scriptSessionLive {
-            completion(true, nil)
-            return
-        }
-
         // A second vAttach while debugserver is already attached makes universal.js
         // spin on `c` with no T-packet (Failed to extract registers forever).
         if isExternallyTraced {
             if reason == .manual {
                 completion(false, R.string.localizable.jitExternalDebuggerAttached())
             } else {
-                completion(true, nil)
+                let ready = isJITReady
+                completion(ready, ready ? nil : R.string.localizable.jitEnvironmentExpired())
             }
             return
         }
@@ -307,7 +317,7 @@ final class StikJITHostCoordinator {
     /// On success keep the helper — killing it and relaunching immediately yields
     /// "Couldn't communicate with a helper application".
     private func closeLiveScriptSession(completion: @escaping () -> Void) {
-        guard scriptSessionLive, activeLauncher != nil, ProcessInfo.processInfo.hasTXM else {
+        guard isBuiltInSessionLive, activeLauncher != nil, ProcessInfo.processInfo.hasTXM else {
             invalidateHelper()
             completion()
             return
@@ -333,6 +343,7 @@ final class StikJITHostCoordinator {
         activeHost?.onFinished = { _, _ in
             DispatchQueue.main.async { finish(true) }
         }
+        JIT26BreakpointHandler()
         DispatchQueue.global(qos: .userInitiated).async {
             JIT26Detach()
         }
@@ -375,45 +386,62 @@ final class StikJITHostCoordinator {
         let thisAttempt = attemptID
         let targetPID = Int32(getpid())
         let forceScript = StikJITManager.shared.shouldForceScript
-        let alreadyDebugged = LibretroCore.jitAvailable()
+        var scriptAttachConfirmed = false
         var didComplete = false
         let completeOnce: (Bool, String?) -> Void = { [weak self] ok, message in
             guard let self, thisAttempt == self.attemptID, !didComplete else { return }
             didComplete = true
             self.readinessPoll?.invalidate()
             self.readinessPoll = nil
-            completion(ok, message)
             if !ok {
                 self.invalidateHelper()
             }
+            completion(ok, message)
         }
 
         let run: (StikJITRunnerXPCProtocol) -> Void = { [weak self] runner in
-            guard let self, thisAttempt == self.attemptID else { return }
+            guard let self, thisAttempt == self.attemptID, !didComplete, let host = self.activeHost else { return }
             self.activeRunner = runner
-            self.activeHost?.onLog = { [weak self] line in
+            host.onLog = { [weak self, weak host] line in
                 Log.debug("[StikJIT] \(line)")
                 DispatchQueue.main.async {
-                    if line.contains("attach_response")
-                        || line.contains("JIT enabled (debugger attached") {
-                        completeOnce(true, nil)
+                    guard let self, let host, self.activeHost === host, thisAttempt == self.attemptID else { return }
+                    if !didComplete, line.hasPrefix("attach_response = ") {
+                        let response = line.dropFirst("attach_response = ".count)
+                        // A GDB stop reply confirms attach; an E reply or empty response does not.
+                        guard (response.first == "T" || response.first == "S"),
+                              response.count >= 3,
+                              UInt8(response.dropFirst().prefix(2), radix: 16) != nil else {
+                            completeOnce(false, R.string.localizable.jitPrepareNotReady())
+                            return
+                        }
+                        scriptAttachConfirmed = true
+                        self.builtInAttachedThisProcess = true
+                    } else if !didComplete, line == "Handling signal 1", scriptAttachConfirmed {
+                        self.waitForReadiness(needsExternalDebugger: true) { ok, message in
+                            guard thisAttempt == self.attemptID, !didComplete else { return }
+                            self.scriptSessionLive = ok
+                            self.builtInAttachedThisProcess = true
+                            completeOnce(ok, message)
+                        }
                     }
-                    guard let self, self.publishAcquireProgress else { return }
+                    guard self.publishAcquireProgress else { return }
                     self.showAcquireToast(line)
                 }
             }
-            self.activeHost?.onFinished = { ok, message in
+            host.onFinished = { [weak self, weak host] ok, message in
                 DispatchQueue.main.async {
-                    guard thisAttempt == self.attemptID else { return }
+                    guard let self, let host, self.activeHost === host, thisAttempt == self.attemptID else { return }
                     self.scriptSessionLive = false
-                    if ok {
-                        if LibretroCore.jitAvailable() {
-                            completeOnce(true, nil)
-                        }
+                    if didComplete {
                         // TXM: script exited on DETACH after we already completed; drop idle helper.
-                        if didComplete {
-                            self.invalidateHelper()
-                        }
+                        self.invalidateHelper()
+                        return
+                    }
+                    if ok, !forceScript, !scriptAttachConfirmed, LibretroCore.jitAvailable() {
+                        self.builtInAttachedThisProcess = true
+                        self.invalidateHelper()
+                        completeOnce(true, nil)
                         return
                     }
                     let detail = (message?.isEmpty == false)
@@ -422,19 +450,11 @@ final class StikJITHostCoordinator {
                     completeOnce(false, detail)
                 }
             }
-            self.scriptSessionLive = true
-            self.builtInAttachedThisProcess = true
             runner.enableJIT(forParentPID: targetPID, pairingData: pairingData, forceScript: forceScript)
-            // Re-attach while CS_DEBUGGED is already set: do not treat that flag as "listening".
-            if !(forceScript && alreadyDebugged) {
-                self.waitForReadiness { ok, message in
-                    completeOnce(ok, message)
-                }
-            }
         }
 
         let launchHelper = { [weak self] in
-            guard let self, thisAttempt == self.attemptID else { return }
+            guard let self, thisAttempt == self.attemptID, !didComplete else { return }
             self.startHelper(keepUntilJITFinished: true) { runner, _ in
                 run(runner)
             } failure: { error in
@@ -454,7 +474,6 @@ final class StikJITHostCoordinator {
         DispatchQueue.main.asyncAfter(deadline: .now() + readinessTimeout) { [weak self] in
             guard let self, thisAttempt == self.attemptID, !didComplete else { return }
             completeOnce(false, R.string.localizable.jitAcquireTimeout())
-            self.invalidateHelper()
         }
     }
 
@@ -508,6 +527,13 @@ final class StikJITHostCoordinator {
             let launcher = StikJITExtensionLauncher(host: host)
             self.activeHost = host
             self.activeLauncher = launcher
+            launcher.onSessionInterrupted = { [weak self, weak launcher] in
+                DispatchQueue.main.async {
+                    guard let self, let launcher, self.activeLauncher === launcher else { return }
+                    self.invalidateHelper()
+                    failure(R.string.localizable.jitEnvironmentExpired())
+                }
+            }
 
             let finish: () -> Void = { [weak self] in
                 self?.invalidateHelper()
@@ -525,6 +551,7 @@ final class StikJITHostCoordinator {
 
             launcher.launch { _, runner, error in
                 DispatchQueue.main.async {
+                    guard self.activeLauncher === launcher else { return }
                     if let error {
                         finish()
                         var message = Self.troubleshootingHint(error.localizedDescription)

@@ -18,6 +18,7 @@ final class StikJITExtensionLauncher: NSObject, NSXPCListenerDelegate {
     private var childPID: Int32 = -1
     private var completed = false
     private var launchCompletion: ((Int32, StikJITRunnerXPCProtocol?, Error?) -> Void)?
+    var onSessionInterrupted: (() -> Void)?
 
     init(host: StikJITHostXPCProtocol) {
         self.host = host
@@ -48,7 +49,7 @@ final class StikJITExtensionLauncher: NSObject, NSXPCListenerDelegate {
         let interruptSel = NSSelectorFromString("setRequestInterruptionBlock:")
         if ext.responds(to: interruptSel) {
             let block: @convention(block) (NSUUID?) -> Void = { [weak self] _ in
-                self?.finish(-1, runner: nil, error: self?.launcherError(code: 3, "runner interrupted before bootstrap"))
+                self?.sessionInterrupted()
             }
             typealias SetBlock = @convention(c) (AnyObject, Selector, @convention(block) (NSUUID?) -> Void) -> Void
             if let method = class_getInstanceMethod(type(of: ext), interruptSel) {
@@ -101,6 +102,9 @@ final class StikJITExtensionLauncher: NSObject, NSXPCListenerDelegate {
     }
 
     func invalidate() {
+        onSessionInterrupted = nil
+        connection?.interruptionHandler = nil
+        connection?.invalidationHandler = nil
         connection?.invalidate()
         connection = nil
         if let ext = extensionObject, ext.responds(to: NSSelectorFromString("_kill:")) {
@@ -124,10 +128,20 @@ final class StikJITExtensionLauncher: NSObject, NSXPCListenerDelegate {
         newConnection.exportedInterface = NSXPCInterface(with: StikJITHostXPCProtocol.self)
         newConnection.exportedObject = host
         newConnection.remoteObjectInterface = NSXPCInterface(with: StikJITRunnerXPCProtocol.self)
+        newConnection.interruptionHandler = { [weak self] in self?.sessionInterrupted() }
+        newConnection.invalidationHandler = { [weak self] in self?.sessionInterrupted() }
         newConnection.resume()
         let runner = newConnection.remoteObjectProxyWithErrorHandler { _ in } as? StikJITRunnerXPCProtocol
         finish(childPID, runner: runner, error: nil)
         return true
+    }
+
+    private func sessionInterrupted() {
+        if completed {
+            onSessionInterrupted?()
+        } else {
+            finish(-1, runner: nil, error: launcherError(code: 3, "runner interrupted before bootstrap"))
+        }
     }
 
     private func finish(_ pid: Int32, runner: StikJITRunnerXPCProtocol?, error: Error?) {

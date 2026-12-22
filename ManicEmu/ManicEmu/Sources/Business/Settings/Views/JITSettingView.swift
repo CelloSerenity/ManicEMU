@@ -155,7 +155,11 @@ class JITSettingView: BaseView {
             tools: [.symbolImage(R.image.faq_iconSymbols())])
         navigation.enableClose = showClose
 
+#if SIDE_LOAD
+        let jitEnable = StikJITHostCoordinator.shared.isJITReady
+#else
         let jitEnable = LibretroCore.jitAvailable()
+#endif
         let statusCell = ASListPage.Cell.normal([
             .icon(.symbol(.boltFill, colors: [R.Color.LabelPrimary.forceStyle(.dark)]), iconSize: .fixSize(R.Size.IconSizeLarge)),
             .title(.largeText(jitEnable ? R.string.localizable.jitAllow() : R.string.localizable.jitNotAllow(),

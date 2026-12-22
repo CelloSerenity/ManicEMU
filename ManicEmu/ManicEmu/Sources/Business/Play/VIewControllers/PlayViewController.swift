@@ -110,6 +110,11 @@ class PlayViewController: GameViewController {
         return nil
     }
     private var didStartPSV = false
+    private var gameConfigurationReady = false
+#if SIDE_LOAD && !os(tvOS)
+    private var jitAcquisitionFailed = false
+    private var dolphinJITRequired = false
+#endif
     /// Start failures the current play session has already shown. The core can report the same text many times.
     private var psvShownErrors: Set<String> = []
     //监听静音键变化
@@ -870,16 +875,34 @@ class PlayViewController: GameViewController {
         // Load default core config after JIT is ready (sideload waits for CS_DEBUGGED first).
         LibretroCore.sharedInstance().forbitJIT = manicGame.safeMode
 #if SIDE_LOAD && !os(tvOS)
-        StikJITHostCoordinator.shared.acquireIfNeeded(game: manicGame) { [weak self] in
-            guard let self else { return }
+        dolphinJITRequired = manicGame.isDolphinCore && manicGame.jit && !manicGame.safeMode
+        StikJITHostCoordinator.shared.acquireIfNeeded(game: manicGame) { [weak self] ready in
+            guard let self, Self.currentPlayViewController === self else { return }
+            if self.dolphinJITRequired, !ready || !StikJITHostCoordinator.shared.isJITReady {
+                self.jitAcquisitionFailed = true
+                UIView.makeToast(message: R.string.localizable.jitEnvironmentExpired())
+                if self.viewIfLoaded?.window != nil, !self.isBeingPresented {
+                    self.dismiss(animated: true)
+                }
+                return
+            }
+            if !ready {
+                self.jitAcquisitionFailed = true
+                LibretroCore.sharedInstance().forbitJIT = true
+            }
             self.loadConfig()
+            self.gameConfigurationReady = true
             self.updateSkin()
+            if self.viewIfLoaded?.window != nil {
+                self.updateAudio()
+            }
             if !self.manicGame.safeMode {
                 self.updateTriggerPro()
             }
         }
 #else
         loadConfig()
+        gameConfigurationReady = true
         updateSkin()
         if !manicGame.safeMode {
             updateTriggerPro()
@@ -901,6 +924,12 @@ class PlayViewController: GameViewController {
     
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
+#if SIDE_LOAD && !os(tvOS)
+        if dolphinJITRequired, jitAcquisitionFailed {
+            dismiss(animated: true)
+            return
+        }
+#endif
         // Update skin
         updateSkin()
         // Update audio
@@ -1014,6 +1043,9 @@ class PlayViewController: GameViewController {
                     StikJITHostCoordinator.shared.openExternalDebugger()
                 }
             }
+        }
+        if jitAcquisitionFailed {
+            LibretroCore.sharedInstance().forbitJIT = false
         }
 #endif
         
@@ -2501,19 +2533,14 @@ extension PlayViewController {
                 LibretroCore.sharedInstance().setLibretroLogMonitor(true)
             } else if manicGame.isDolphinCore {
                 var enableManicInterpreter = true
-                var enableJIT = LibretroCore.jitAvailable() && manicGame.jit
-                var jitTraceLost = false
 #if SIDE_LOAD && !os(tvOS)
-                // TXM arena setup needs a live debugger. CS_DEBUGGED can remain after detach.
-                if enableJIT, ProcessInfo.processInfo.hasTXM, !EntitlementChecker.isCurrentlyTraced {
-                    enableJIT = false
-                    jitTraceLost = true
-                    UIView.makeToast(message: R.string.localizable.jitEnvironmentExpired())
-                }
+                let enableJIT = dolphinJITRequired
+#else
+                let enableJIT = LibretroCore.jitAvailable() && manicGame.jit
 #endif
                 if enableJIT {
                     setupUniversalScript(gameType: manicGame.gameType)
-                } else if !jitTraceLost {
+                } else {
                     enableManicInterpreter = manicGame.getExtraBool(key: ExtraKey.dolphinManicInterpreter.rawValue) ?? true
                 }
                 updateLibretroCoreConfigs(core: .Dolphin, configs: [
@@ -2673,6 +2700,7 @@ extension PlayViewController {
     
     /// Reload the controller skin for the current orientation and settings.
     private func updateSkin() {
+        guard gameConfigurationReady else { return }
         func setPreferredSkin() {
             showSkinButtons()
             isFullScreen = false
@@ -3062,7 +3090,7 @@ extension PlayViewController {
     }
     
     private func updateLibretroViews() {
-        guard manicGame.isLibretroType else { return }
+        guard gameConfigurationReady, manicGame.isLibretroType else { return }
         
         if manicGame.gameType.supportsKeyboardSkin {
             controllerView.allowTapThroughIfButtonNotHit = true
@@ -3131,7 +3159,15 @@ extension PlayViewController {
 #endif
         } else {
             DispatchQueue.main.asyncAfter(delay: 0.35) { [weak self] in
-                guard let self = self else { return }
+                guard let self, Self.currentPlayViewController === self, self.gameMetalView == nil else { return }
+#if SIDE_LOAD && !os(tvOS)
+                if self.dolphinJITRequired, !StikJITHostCoordinator.shared.isJITReady {
+                    self.jitAcquisitionFailed = true
+                    UIView.makeToast(message: R.string.localizable.jitEnvironmentExpired())
+                    self.dismiss(animated: true)
+                    return
+                }
+#endif
                 
                 //为了适配PSKM GB GBC GBA的存档路径进行特别处理
                 var customSaveDir: String? = nil
@@ -4878,9 +4914,12 @@ extension PlayViewController {
                                            configs: [SpecialCoreOption: String],
                                            reload: Bool = false,
                                            safeMode: Bool = false) {
-        if let coreConfigs = SpecialCoreOption.resolvedCoreConfigs(game: manicGame,
+        if var coreConfigs = SpecialCoreOption.resolvedCoreConfigs(game: manicGame,
                                                                    optimizationCoreConfigs: configs,
                                                                    safeMode: safeMode) {
+            if core == .Dolphin, let cpuCore = configs[.dolphin_cpu_core] {
+                coreConfigs[SpecialCoreOption.dolphin_cpu_core.rawValue] = cpuCore
+            }
             LibretroCore.sharedInstance().updateConfig(core.name,
                                                        configs: coreConfigs,
                                                        reload: false)
